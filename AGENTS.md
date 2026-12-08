@@ -44,8 +44,9 @@ sync or async field in `SimplePayload`.
 An `agent/` order (`agent/server/submit`, `agent/evaluate`, `agent/ask`) takes none
 of the three engine paths and invokes no engine. The submit order's work runs on an
 EC2 server in the customer's account; its fire pass writes the brief and sends one
-message to the server's queue, then parks at `135` until saas-api writes the done
-marker ("Agent-order credentials", the exit-135 table).
+message to the server's queue, then parks at `135` until the runner daemon on that
+server writes the done marker, after saas-api accepts the result ("Agent-order
+credentials", the exit-135 table).
 
 ## Engine wire boundary
 
@@ -121,7 +122,7 @@ the execution slot (`timed_out` or `expired`) and the lock's `Created` falls ins
 that attempt's window; any other lock fails the step loud with the operator message.
 The window and verdict ride in the command as literals (`config0_publisher`
 `resource/terraform.py` `_get_tf_unlock`, `resource/aws_executor_status.py`
-`known_dead_attempt`; the rule is in the order queue contract, "Running an order a
+`_known_dead_attempt`; the rule is in the order queue contract, "Running an order a
 second time"). The engine sees only shell commands.
 
 The engine decodes `commands_b64` into an ordered list of shell commands. It runs the
@@ -239,13 +240,47 @@ engine package is sealed, and the target-bare branch that `gitops/tenant/execute
 `CONFIG0_ENGINE_CREDS_EXPIRE_AT` is not set.
 
 The submit order's fire pass uses `CONFIG0_TARGET_AWS_*` to write the brief to the
-customer's artifact bucket and to send one message to the server's queue; the
-evaluation order reads that bucket with it; the ask order uses neither session. The
+customer's artifact bucket and to send one message to the server's queue. The
+finalize pass of an attempt's work call reads that bucket with it, to record
+`diff_range` on the attempt group row (resource-record contract, "Attempt group
+rows"), and the evaluation order reads the bucket with it too. The ask order uses
+the target session to read and write the customer's artifact bucket when preparing
+the next brief, not the hub session. The runner daemon pushes an attempt's commit
+with the user's repository credential, and no Config0 session touches the repository. The
 routing executor sends the `agent/` prefix to the CLI leaf (`cliVerbRole`,
 `internal/consumer/routing_executor.go`), where an `agent/*` role takes
 `scriptForOrder`'s default branch, `config0` plus the order's `pos_args`. The
 3600-second refusal in `targetCredsDuration` is unchanged: the submit
 order's row timeout is 900, so the session it asks for is 1200 seconds.
+
+## Cancel of a submit order
+
+Cancel of one AI order and Cancel of a run stop a running submit order
+(`agent/server/submit`) the same way. Nothing is sent to the server.
+
+1. The FIRE record, saas-api's record of the fired submit order, gets
+   `cancel_requested`, `cancel_requested_at` and `cancel_requested_by`. Cancel of one
+   order writes them at once. For Cancel of a run, saas-api copies the run's Cancel
+   mark to the FIRE record when the runner daemon posts progress (`record_progress`,
+   `config0_saas_api/projectlib/fire_record.py`), also when the post is not newer than
+   the last one. An order that was already cancelled on its own keeps its first person
+   and time.
+2. saas-api answers the progress post with `cancel`. The daemon posts every 60
+   seconds. It stops the agent, posts the failed result, and writes the done marker.
+3. saas-api sets `stop_confirmed_at` when that failed result arrives.
+4. The run publisher sees the done marker, and the order's finalize pass records the
+   result and exits 1, so the order is `failed`. For an attempt's work call it also
+   records `diff_range` on the attempt group row before it exits, because no
+   evaluation order runs after the Cancel.
+
+The order stays parked until the done marker arrives or its `expire_at` passes. A
+server that does not answer holds the run until then. A review call has the same role
+and is stopped the same way.
+
+Cancel of a run stops nothing else. An engine execution is never stopped: its order
+stays parked, the publisher keeps watching the done marker, and the finalize pass
+records the resource (run-lifecycle contract, "Cancel of a run"; order-row contract,
+"The drain of a decided job").
 
 ## HARD RULE: one plumbing, no alternates
 
@@ -356,7 +391,7 @@ Exit `135` parks the order at `phase2complete`. What the consumer stores, and wh
 
 | The CLI printed | The consumer parks | `run_publisher` |
 | --- | --- | --- |
-| `CONFIG0_ENGINE_DONE_ENDPOINT=<uri>`, with `CONFIG0_ENGINE_EXPIRE_AT=<epoch second>` on the next line (`config0_cli` `handlers/__init__.py` `_emit_done_endpoint`, from the phases JSON `build_expire_at`) | `engine_done_endpoint` plus `expire_at`, the done-marker watch deadline: the publisher's own tracking deadline as the CLI printed it. Only a `135` that carries the endpoint line without the deadline line (a host order, `config0_cli` `handlers/host_order.py`) parks the worker's own `T + 120` instead (`engineWatchTimeout`). An `agent/server/submit` or `agent/ask` order prints both lines with no engine: the deadline is the fire pass plus `phase2complete_timeout` (submit, plus a margin for the stop sequence and the envelope) or `answer_wait_seconds` (ask), never the order's `timeout`. | Reads the S3 result marker: steps 2 and 3 above. For a submit or ask order saas-api writes the marker, and the order is emitted with `retries=1`, so a passed `expire_at` settles it `timed_out`. |
+| `CONFIG0_ENGINE_DONE_ENDPOINT=<uri>`, with `CONFIG0_ENGINE_EXPIRE_AT=<epoch second>` on the next line (`config0_cli` `handlers/__init__.py` `_emit_done_endpoint`, from the phases JSON `build_expire_at`) | `engine_done_endpoint` plus `expire_at`, the done-marker watch deadline: the publisher's own tracking deadline as the CLI printed it. Only a `135` that carries the endpoint line without the deadline line (a host order, `config0_cli` `handlers/host_order.py`) parks the worker's own `T + 120` instead (`engineWatchTimeout`). An `agent/server/submit` or `agent/ask` order prints both lines with no engine: the deadline is the fire pass plus `phase2complete_timeout` (submit, plus a margin for the stop sequence and the envelope) or `answer_wait_seconds` (ask), never the order's `timeout`. | Reads the S3 result marker: steps 2 and 3 above. For a submit order the runner daemon writes the marker after saas-api accepts the result; an ask order has no S3 marker: saas-api writes the person's answer on the `attempt_groups` row, which `run_publisher` reads through QHost. Either order is emitted with `retries=1`, so a passed `expire_at` settles it `timed_out`. A decided job drains a parked ask order; every other park in this row stays watched until its finalize pass. |
 | `CONFIG0_APPROVAL_WATCH=<watch>` (only a `gitops/tenant/execute` order; `config0_cli` `handlers/gitops.py`) | The approval watch, with no `engine_done_endpoint` and `expire_at` set to `0`, which means no deadline. No engine execution is involved. | Asks QHost for the decision on the run's `pipeline_run` record. A delivered decision, or a head change recorded for the watched checkpoint, requeues the order for the second pass. An absent decision leaves it parked. |
 | `CONFIG0_REGISTRY_WATCH=<watch>` (only a `gitops/tenant/execute` order running an `apply` or `destroy`; `config0_cli` `handlers/gitops.py`, raised by `gitops/pr_machine.py` `RegistryWatchRequired` once the openci run id is on the `pipeline_run` record; CON-81, decision 2026-10-12) | The registry watch (`run_record_id`, `openci_run_id`, `run_registry_table_name`), with no `engine_done_endpoint`, and `expire_at` set to the worker's own `T + 120` (`engineWatchTimeout`): the openci run is the delegated work and the order's timeout is its deadline. No engine execution is involved. | Reads the run's row in openci-tf's run registry (`pk=run#<openci_run_id>`, `sk=meta`, one consistent `GetItem` under the `assume_engine` session; `internal/publisher/engine_poller.go` `checkRegistry`). Any terminal status (`succeeded`, `failed`, `infrastructure_error`, `skipped`) requeues the order for the second pass, which resumes the PR machine from `data.mutation_state` and fails loud on a failed run. A non-terminal status leaves it parked until `expire_at`; past it, the expiry path (step 2 above) returns the order to phase 1, whose pass finds the recorded run still not terminal and fails loud without starting a second openci run. A decided stage drains this park like an approval park. |
 | Neither line | No watch, and no deadline. | Skips the order on every poll. Only a shellout script or a `sh -c` role command that itself exits `135` reaches this row; a `gitops/tenant/execute` order that does fails instead, with exit code `1`. |
@@ -384,12 +419,12 @@ reads `answer_wait_seconds` from its inputted the same way.
 | --- | --- | --- |
 | `T` | The order's timeout, sent unchanged as the payload's `timeout_seconds` (8th `SimplePayload` field). | `config0_publisher` `resource/manage_init.py` `_set_build_timeout`; `cloud/aws/lambdabuild.py` and `cloud/aws/codebuild_srcfile_helper.py` put `int(self.build_timeout)` on the wire. |
 | Engine deadline | `T`, for the whole execution, counted from the worker's entry: workspace cleanup, package fetch and extraction, the SOPS key fetch and delete, decrypt, every command. Not a fresh allowance per command. On expiry the engine kills the running command's process group (or the running `sops --decrypt`), ends a stalled preparation call (a connect or read that delivers nothing, on a one-attempt client whose timeouts are the time left), and writes the result marker as `failed` with an error that says the execution timed out at `T` seconds. A preparation call that is still delivering, a response that keeps sending bytes slowly or one large package member already extracting, may finish past `T` before the next check: accepted, because the Lambda function timeout, the CodeBuild build timeout and the publisher tracking deadline still end the order. | Engine `aws_exe_sys/worker/run.py` (the deadline, the fetch and extraction checks), `aws_exe_sys/common/subprocess_runner.py` (the kill, `boto_config_until`, `until_deadline`) and `aws_exe_sys/common/sops.py` (the SSM calls and `sops --decrypt`). One code path for the Lambda target and both CodeBuild delivery modes (`worker/entrypoint.sh`). |
-| Done-marker watch | The publisher tracking deadline, the row below, handed over unchanged: the CLI prints it as `CONFIG0_ENGINE_EXPIRE_AT=` next to the done endpoint and the consumer parks it as the order's `expire_at`. `T + 120` on the `lambda` target, `T + 600 + 120` on the `codebuild` target. The execution target is the publisher's decision (`resolve_build_method`: `T` over 800, or `USE_CODEBUILD`); the Go worker never recomputes it. The worker's own `T + 120` (`engineWatchTimeout`) is the fallback for a `135` without a deadline line, a host order, and the deadline of a gitops registry watch (`CONFIG0_REGISTRY_WATCH=`, the exit-135 table); only an order that carries no timeout at all falls back to 900 (`defaultEngineWatchTimeout`). | `config0_cli` `handlers/__init__.py` `_emit_done_endpoint`; `config0-worker` `internal/consumer/executor.go` `doneEndpointMetadata` (`parseExpireAt`), `internal/consumer/consumer.go` `engineWatchTimeout` (the fallback). |
+| Done-marker watch | The publisher tracking deadline, the row below, handed over unchanged: the CLI prints it as `CONFIG0_ENGINE_EXPIRE_AT=` next to the done endpoint and the consumer parks it as the order's `expire_at`. `T + 120` on the `lambda` target, `T + 600 + 120` on the `codebuild` target. The execution target is the publisher's decision (`_resolve_build_method`: `T` over 800, or `USE_CODEBUILD`); the Go worker never recomputes it. The worker's own `T + 120` (`engineWatchTimeout`) is the fallback for a `135` without a deadline line, a host order, and the deadline of a gitops registry watch (`CONFIG0_REGISTRY_WATCH=`, the exit-135 table); only an order that carries no timeout at all falls back to 900 (`defaultEngineWatchTimeout`). | `config0_cli` `handlers/__init__.py` `_emit_done_endpoint`; `config0-worker` `internal/consumer/executor.go` `doneEndpointMetadata` (`parseExpireAt`), `internal/consumer/consumer.go` `engineWatchTimeout` (the fallback). |
 | Publisher tracking deadline | `T` plus the execution target's buffer, read from the payload's `execution_target`: `T + 120` on `lambda`; `T + 600 + 120` on `codebuild`, where the engine's clock `T` starts at worker entry, after CodeBuild's queue (the 300 queued bound) and provisioning (the 300 margin), the same 600 the Step Functions state allows above `T`. Set when the call is made: after staging, once the engine has accepted the invoke, never before. The async decorator stores it as the `expire_at` tracking marker and in the phases JSON as `build_expire_at`, which the CLI hands to the consumer as the done-marker watch, so the two clocks are one; the `sync=True` poll runs until it. The status reader checks the engine's result marker before declaring an execution `expired`, so a marker the engine wrote at its own deadline `T` is read as the result, never discarded. | `config0_publisher` `cloud/aws/xe_engine.py` `ENGINE_TRACKING_MARGIN_SECONDS`, `CODEBUILD_START_MARGIN_SECONDS`, `engine_tracking_margin_seconds`; `resource/aws_executor_decorator.py` (`build_expire_at`); `cloud/aws/lambdabuild.py` `_submit`; `resource/aws_executor_status.py` `get_execution_status`. |
 | CodeBuild build timeout, per build | `ceil(T / 60) + 3` minutes (`T + 180`) as the `TimeoutInMinutesOverride`; the Step Functions state timeout is `T + 600` (the 300 queued bound plus a 300 provisioning margin). The CodeBuild project's static `build_timeout` is only a ceiling the override stays under. A state that times out raises `States.Timeout`, which the task's `Catch` on `States.ALL` routes to `FinalizeResult`, so the finalizer writes the `failed` fallback marker (`codebuild_timed_out_without_result`) when the worker wrote none: a CodeBuild run that never finishes still produces a marker inside `T + 600` plus the finalizer's own seconds, before the `T + 600 + 120` watch. | Engine `aws_exe_sys/init_job/dispatcher.py` `dispatch_to_codebuild` (`_SFN_TIMEOUT_MARGIN_SECONDS`); `infra/02-deploy/step_functions.tf` `RunCodeBuild` / `RunCodeBuildDirect` (`TimeoutSecondsPath`, `Catch`), `FinalizeResult`; `aws_exe_sys/finalizer/handler.py`. |
 | SOPS age key lifetime | `T + 300`, as an SSM `Expiration` policy on the advanced-tier parameter. The engine still deletes the key right after decrypting; the policy only guarantees the key outlives its own call. | `config0_publisher` `cloud/aws/xe_engine.py` `_prepare_sops_package` → `_store_age_key_in_ssm`. |
 | Target-credential session (`assume_target`) | A separate clock, not derived from the table above: `max(order timeout, engine timeout param) + 300`, floor 900, cap 3600, refused above 3600 (the AWS role-chaining cap: the hub assumes `config0-executor-remote` from its own execution role and STS rejects chained sessions longer than 3600s). | `config0-worker` `internal/consumer/executor.go` `targetCredsDuration` requests it; `config0-hub` `config0_hub/auth/credentials.py` `assume_for_creds_endpoint` floors at 900 and refuses above 3600. |
-| Routing | `T` up to 800 → `lambda`; over 800 → `codebuild`. The compute size on `codebuild` is a separate, per-order choice: the stack argument `compute_type` / order env `BUILD_COMPUTE_TYPE` (AWS `BUILD_GENERAL1_*` values), absent = the engine's project default. | `config0_publisher` `resource/tf_exec_shell_helper_main.py` `resolve_build_method`; `cloud/aws/lambdabuild.py` `validate_execution_timeout` refuses a `lambda` fire above 800. |
+| Routing | `T` up to 800 → `lambda`; over 800 → `codebuild`. The compute size on `codebuild` is a separate, per-order choice: the stack argument `compute_type` / order env `BUILD_COMPUTE_TYPE` (AWS `BUILD_GENERAL1_*` values), absent = the engine's project default. | `config0_publisher` `resource/tf_exec_shell_helper_main.py` `_resolve_build_method`; `cloud/aws/lambdabuild.py` `validate_execution_timeout` refuses a `lambda` fire above 800. |
 | Worker Lambda function timeout | 900: the AWS upper bound, the last layer, never reached. | Engine `infra/02-deploy/lambdas.tf` `aws_lambda_function.worker`. |
 | AWS async retries | 0: AWS never re-invokes `config0-xe-init-job` or `config0-xe-worker`. The async invoke's maximum event age is 60 seconds: an invoke the Lambda service cannot start within a minute is reported as a death, not started later against an order `config0-worker` has already failed. A Lambda that dies anyway is reported to the on-failure SQS queue, for people to see a death; the order itself is failed by `config0-worker` when no marker arrives by the watch deadline. | Engine `infra/02-deploy/lambdas.tf` `aws_lambda_function_event_invoke_config` (`maximum_event_age_in_seconds = 60`, `maximum_retry_attempts = 0`, `on_failure` destination). |
 
