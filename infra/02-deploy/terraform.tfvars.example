@@ -4,6 +4,7 @@ kms_key_arn           = "arn:aws:kms:ap-northeast-1:<ACCOUNT_ID>:key/<KEY_ID>"
 engine_zip_s3_bucket  = "my-packages-bucket"
 engine_zip_s3_key     = "engine.zip"
 sops_age_layer_s3_key = "sops-age-layer.zip"
+engine_image_uri      = "<account-id>.dkr.ecr.<region>.amazonaws.com/aws-execution-engine:latest"
 
 # Optional access to caller-managed buckets in addition to <project_prefix>-internal/done.
 additional_package_bucket_arns = ["arn:aws:s3:::my-package-bucket"]
