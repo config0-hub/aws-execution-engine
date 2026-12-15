@@ -4,7 +4,7 @@
 
 It provides a caller-facing flow:
 
-1. `init_job` receives a **7-field payload** and dispatches to a target.
+1. `init_job` receives a payload and dispatches to a target.
 2. The selected runtime writes an `ExecutionResult` to S3.
 
 CodeBuild requests are owned by a Standard Step Functions workflow, which waits for the build and invokes a
@@ -25,6 +25,7 @@ Supported execution targets:
 | `commands_b64` | Yes | Base64 JSON array of shell commands |
 | `done_endpoint` | Yes | `s3://` path for the final marker |
 | `execution_target` | Yes | `lambda` or `codebuild` |
+| `timeout_seconds` | Yes | Overall execution timeout in seconds, a positive integer |
 
 Example:
 
@@ -36,7 +37,8 @@ Example:
   "sops_path": null,
   "commands_b64": "WyJlY2hvIGhlbGxvIl0=",
   "done_endpoint": "s3://my-done-bucket/job-123/result.json",
-  "execution_target": "lambda"
+  "execution_target": "lambda",
+  "timeout_seconds": 300
 }
 ```
 
