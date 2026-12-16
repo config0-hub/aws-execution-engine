@@ -32,7 +32,7 @@ The repo includes Terraform in `infra/` for deploying the generic engine API.
    task ecr:mirror
    ```
 
-4. Generate Terraform vars and deploy:
+4. Set `engine_image_uri` to the full URI of the image mirrored in step 3, including the tag. Generate Terraform vars and deploy:
 
 ```bash
 cd infra/02-deploy
@@ -41,6 +41,7 @@ project_prefix        = "xe"
 kms_key_arn           = "arn:aws:kms:..."
 engine_zip_s3_bucket  = "<bucket>"
 engine_zip_s3_key     = "engine.zip"
+engine_image_uri      = "<account-id>.dkr.ecr.<region>.amazonaws.com/aws-execution-engine:latest"
 sops_age_layer_s3_key = "sops-age-layer.zip"
 
 # Optional: grant access to caller-managed package/result buckets.
