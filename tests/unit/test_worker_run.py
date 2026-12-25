@@ -19,6 +19,7 @@ import pytest
 from aws_exe_sys.common.payload import SimplePayload
 from aws_exe_sys.common.result_writer import ExecutionResult, StepResult
 from aws_exe_sys.common.sops import SopsKeyExpired
+from aws_exe_sys.common.subprocess_runner import ExecutionTimedOut
 from aws_exe_sys.worker.handler import handler
 from aws_exe_sys.worker.run import cleanup_stale_workdirs, run
 
@@ -969,3 +970,42 @@ class TestRunNoEnvironMutation:
 
         assert "INJECTED_VAR" not in env_after
         assert env_before == env_after
+
+
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_unexpected_error_names_its_type(mock_fetch, mock_write):
+    """The reason comes first, because openci-tf cuts a long error text at its end."""
+    mock_fetch.side_effect = KeyError("Body")
+
+    status = run(SimplePayload.from_dict(_handler_event()))
+
+    assert status == "failed"
+    assert mock_write.call_args.args[1].error == "'Body' (KeyError)"
+
+
+@pytest.mark.parametrize(
+    ("raised", "stored_error"),
+    [
+        (
+            ExecutionTimedOut("deadline passed while fetching the SOPS key from SSM", []),
+            "execution timed out at 7 seconds: deadline passed while fetching the SOPS key from SSM",
+        ),
+        (
+            SopsKeyExpired("SOPS key at SSM path '/sops/key' is missing or expired"),
+            "sops_key_expired: SOPS key at SSM path '/sops/key' is missing or expired",
+        ),
+    ],
+)
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.handle_sops")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_matched_error_prefixes_are_unchanged(mock_fetch, mock_sops, mock_write, raised, stored_error):
+    """Config0 matches the first text by its prefix, so both stay byte for byte."""
+    mock_fetch.return_value = "/tmp/work"
+    mock_sops.side_effect = raised
+
+    status = run(SimplePayload.from_dict(_handler_event(sops_type="ssm", sops_path="/sops/key", timeout_seconds=7)))
+
+    assert status == "failed"
+    assert mock_write.call_args.args[1].error == stored_error
