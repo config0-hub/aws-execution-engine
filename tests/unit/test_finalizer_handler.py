@@ -1,6 +1,7 @@
 """Unit tests for the CodeBuild terminal-result finalizer."""
 
 import json
+import logging
 from unittest.mock import MagicMock, patch
 
 import boto3
@@ -178,3 +179,25 @@ def test_duplicate_invocation_is_idempotent(s3_client):
     assert first["status"] == "created"
     assert second["status"] == "preserved"
     assert second_body == first_body
+
+
+def test_fallback_is_logged_without_terminal_context(s3_client, caplog):
+    """The context holds the build's environment, so no log line may carry any of it."""
+    context = {"Error": "States.TaskFailed", "Cause": "build FAILED marker-word-from-the-context"}
+
+    with (
+        patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client),
+        caplog.at_level(logging.INFO, logger="aws_exe_sys"),
+    ):
+        finalizer_handler.handler(_event(context))
+        finalizer_handler.handler(_event(context))
+
+    assert [(r.levelname, r.getMessage()) for r in caplog.records if r.name.startswith("aws_exe_sys")] == [
+        (
+            "ERROR",
+            "Fallback result written: trigger_id=trg-001 classification=codebuild_failed_without_result"
+            " result=s3://done-bucket/trg-001/result.json",
+        ),
+        ("INFO", "Worker result preserved: trigger_id=trg-001"),
+    ]
+    assert "marker-word-from-the-context" not in caplog.text
