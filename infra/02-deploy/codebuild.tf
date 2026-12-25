@@ -5,12 +5,11 @@ data "aws_ecr_repository" "engine" {
   name = var.engine_ecr_repository_name
 }
 
-# Existence gate, not a pin: CodeBuild runs var.engine_image_uri, the same
-# image as the three Lambdas (see `image` below). Without this, `tofu
-# plan/apply` plans green against an empty repo and every build then fails at
-# PROVISIONING. This forces a fail-loud error here instead, when no image has
-# been mirrored yet (infra/01-ecr + scripts/mirror-image.sh, which pushes
-# `:latest` with every tag).
+# Existence gate, not a pin: CodeBuild still runs `:latest` (see `image`
+# below). Without this, `tofu plan/apply` plans green against an empty repo
+# and every build then fails at PROVISIONING. This forces a fail-loud error
+# here instead, when no image has been mirrored yet (infra/01-ecr +
+# scripts/mirror-image.sh).
 data "aws_ecr_image" "engine_latest" {
   repository_name = data.aws_ecr_repository.engine.name
   image_tag       = "latest"
@@ -51,7 +50,7 @@ resource "aws_codebuild_project" "worker" {
 
   environment {
     compute_type = local.codebuild_compute
-    image        = var.engine_image_uri
+    image        = "${data.aws_ecr_repository.engine.repository_url}:latest"
     type         = "LINUX_CONTAINER"
     # privileged_mode off: nothing in the engine execution path runs docker
     # (docker appears in this repo only for local image build/test/mirror).

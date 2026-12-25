@@ -37,7 +37,7 @@ class TestCodebuildProjectResourceUnchanged:
 
     def test_project_keeps_engine_image_nonprivileged_service_role(self):
         project = _project_resource_block(CODEBUILD_TERRAFORM.read_text())
-        assert "image        = var.engine_image_uri" in project
+        assert 'image        = "${data.aws_ecr_repository.engine.repository_url}:latest"' in project
         assert "privileged_mode             = false" in project
         assert 'image_pull_credentials_type = "SERVICE_ROLE"' in project
         # The project's own buildspec stays the one-line engine-image runner,
