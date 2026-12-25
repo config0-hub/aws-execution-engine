@@ -158,7 +158,12 @@ def run(payload: SimplePayload) -> str:
         )
 
     except ExecutionTimedOut as exc:
-        logger.error("Execution timed out at %ss: %s", payload.timeout_seconds, exc)
+        logger.error(
+            "Execution timed out at %ss: trigger_id=%s %s",
+            payload.timeout_seconds,
+            payload.trigger_id,
+            exc,
+        )
         result = ExecutionResult(
             trigger_id=payload.trigger_id,
             status="failed",
@@ -167,7 +172,7 @@ def run(payload: SimplePayload) -> str:
         )
 
     except SopsKeyExpired as exc:
-        logger.error("SOPS key expired: %s", exc)
+        logger.error("SOPS key expired: trigger_id=%s %s", payload.trigger_id, exc)
         result = ExecutionResult(
             trigger_id=payload.trigger_id,
             status="failed",
@@ -175,7 +180,7 @@ def run(payload: SimplePayload) -> str:
         )
 
     except Exception as exc:
-        logger.exception("Worker run failed")
+        logger.exception("Worker run failed: trigger_id=%s", payload.trigger_id)
         result = ExecutionResult(
             trigger_id=payload.trigger_id,
             status="failed",
@@ -191,12 +196,26 @@ def run(payload: SimplePayload) -> str:
                 error="unknown error — result was never set",
             )
 
+        # Never log a command or its output: both can hold secrets. They are in the result.
+        for step in result.steps:
+            logger.log(
+                logging.INFO if step.status == "succeeded" else logging.WARNING,
+                "Step finished: trigger_id=%s step=%s status=%s exit_code=%s duration=%.2fs",
+                payload.trigger_id,
+                step.step_name,
+                step.status,
+                step.exit_code,
+                step.duration_seconds,
+            )
+
         elapsed = time.monotonic() - started_at
-        logger.info(
-            "Worker finished: trigger_id=%s status=%s elapsed=%.2fs",
+        logger.log(
+            logging.WARNING if result.status == "failed" else logging.INFO,
+            "Worker finished: trigger_id=%s status=%s elapsed=%.2fs result=%s",
             payload.trigger_id,
             result.status,
             elapsed,
+            payload.done_endpoint,
         )
 
         # A missing marker is indistinguishable from a running job to callers.

@@ -58,7 +58,7 @@ def handler(event: dict[str, Any], context: Any = None) -> dict:
         return {"status": status}
     except (PayloadValidationError, ValueError, KeyError, TypeError) as exc:
         error_msg = f"pre-run failure: {exc}"
-        logger.exception("worker pre-run failure")
+        logger.exception("worker pre-run failure: trigger_id=%s", payload_dict.get("trigger_id"))
         return {"status": "failed", "error": error_msg}
     finally:
         if not reached_run:
