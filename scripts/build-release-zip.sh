@@ -2,7 +2,8 @@
 # Build the public release artifacts without private CI helpers or registries.
 #
 # Produces:
-#   dist/engine.zip         - Python handlers and public runtime dependencies
+#   dist/engine.zip         - Python handlers, public runtime dependencies, and sops, age,
+#                             and age-keygen under bin/
 #   dist/sops-age-layer.zip - sops, age, and age-keygen under bin/
 set -euo pipefail
 
@@ -50,6 +51,9 @@ curl -fsSL \
 curl -fsSL "https://dl.filippo.io/age/v${AGE_VERSION}?for=linux/amd64" |
 	tar xz --strip-components=1 -C "$LAYER_DIR/bin" age/age age/age-keygen
 chmod 0755 "$LAYER_DIR/bin/sops" "$LAYER_DIR/bin/age" "$LAYER_DIR/bin/age-keygen"
+# engine.zip carries the same files; the direct-mode buildspec installs them.
+mkdir -p "$ENGINE_DIR/bin"
+cp -p "$LAYER_DIR/bin/sops" "$LAYER_DIR/bin/age" "$LAYER_DIR/bin/age-keygen" "$ENGINE_DIR/bin/"
 
 # write_zip <source_dir> <zip_path>
 write_zip() {

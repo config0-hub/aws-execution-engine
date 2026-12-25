@@ -28,6 +28,8 @@ state, `infra/00-bootstrap` creates a bucket for it, and you add the `backend "s
 
    `engine.zip` contains all three handlers: `init_job`, `worker`, and `finalizer`.
 
+   On an upgrade, rebuild `engine.zip` and upload it before `tofu apply`: direct mode takes `sops` and `age` from it.
+
 2. Prepare the engine artifact references:
    - `project_prefix`
    - `kms_key_arn`

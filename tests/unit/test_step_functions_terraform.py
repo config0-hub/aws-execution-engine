@@ -26,8 +26,6 @@ _SENTINELS = {
     "var.engine_zip_s3_bucket": "sentinel-engine-zip-bucket",
     "var.engine_zip_s3_key": "sentinel-engine-zip-key",
     "local.direct_mode_buildspec": "sentinel-direct-mode-buildspec",
-    "local.direct_mode_sops_url": "sentinel-direct-mode-sops-url",
-    "local.direct_mode_age_url": "sentinel-direct-mode-age-url",
     # The CodeBuild project's own compute type (main.tf local.codebuild_compute),
     # the NormalizePayload default for an input that carries no compute_type.
     "local.codebuild_compute": "BUILD_GENERAL1_SENTINEL",
@@ -315,7 +313,7 @@ def test_default_task_parameters_differ_from_baseline_only_by_execution_mode_and
     assert 'Next        = "FinalizeResult"' in default_task
 
 
-def test_direct_task_carries_the_eight_direct_only_overrides():
+def test_direct_task_carries_the_six_direct_only_overrides():
     source = STATE_MACHINE_TERRAFORM.read_text()
 
     direct_task = _task_block(source, "RunCodeBuildDirect")
@@ -327,12 +325,10 @@ def test_direct_task_carries_the_eight_direct_only_overrides():
     assert "Value = var.engine_zip_s3_bucket" in direct_task
     assert 'Name  = "ENGINE_ZIP_S3_KEY"' in direct_task
     assert "Value = var.engine_zip_s3_key" in direct_task
-    assert 'Name  = "SOPS_URL"' in direct_task
-    assert "Value = local.direct_mode_sops_url" in direct_task
-    assert 'Name  = "AGE_URL"' in direct_task
-    assert "Value = local.direct_mode_age_url" in direct_task
+    assert "SOPS_URL" not in direct_task
+    assert "AGE_URL" not in direct_task
 
-    # None of the eight appear in codebuild_payload_defaults.
+    # None of the six appear in codebuild_payload_defaults.
     defaults_block = source.split("codebuild_payload_defaults = {")[1].split("}")[0]
     for name in ("ENGINE_ZIP", "SOPS_URL", "AGE_URL", "BuildspecOverride", "ImageOverride"):
         assert name not in defaults_block
@@ -491,7 +487,7 @@ def test_rendered_direct_task_carries_exactly_the_direct_only_additions(rendered
     assert direct_params["TimeoutInMinutesOverride.$"] == "$.build_timeout_minutes"
     assert direct_params["ComputeTypeOverride.$"] == "$.compute_type"
 
-    # Env list: exactly the shared twelve followed by exactly the four
+    # Env list: exactly the shared twelve followed by exactly the two
     # direct-only static env vars, in order, with plain Value (not Value.$).
     env = direct_params["EnvironmentVariablesOverride"]
     base_len = len(default_params["EnvironmentVariablesOverride"])
@@ -505,16 +501,6 @@ def test_rendered_direct_task_carries_exactly_the_direct_only_additions(rendered
         {
             "Name": "ENGINE_ZIP_S3_KEY",
             "Value": _SENTINELS["var.engine_zip_s3_key"],
-            "Type": "PLAINTEXT",
-        },
-        {
-            "Name": "SOPS_URL",
-            "Value": _SENTINELS["local.direct_mode_sops_url"],
-            "Type": "PLAINTEXT",
-        },
-        {
-            "Name": "AGE_URL",
-            "Value": _SENTINELS["local.direct_mode_age_url"],
             "Type": "PLAINTEXT",
         },
     ]
