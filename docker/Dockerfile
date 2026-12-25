@@ -34,7 +34,8 @@ RUN curl -fsSL "https://dl.filippo.io/age/v${AGE_VERSION}?for=linux/amd64" \
         | tar xz --strip-components=1 -C /usr/local/bin age/age age/age-keygen \
     && chmod +x /usr/local/bin/age /usr/local/bin/age-keygen
 
-# Fixed code dir. entrypoint.sh requires ENGINE_TASK_ROOT and stops without it.
+# Fixed code dir. entrypoint.sh reads ENGINE_TASK_ROOT (defaulting to
+# /var/task otherwise); setting it here means entrypoint.sh works unmodified.
 ENV ENGINE_TASK_ROOT=/opt/engine
 WORKDIR ${ENGINE_TASK_ROOT}
 
