@@ -181,7 +181,7 @@ class TestScratchCleanup:
         mock_write.assert_called_once()
         result_arg = mock_write.call_args.args[1]
         assert result_arg.status == "failed"
-        assert result_arg.error == "cleanup denied"
+        assert result_arg.error == "cleanup denied (OSError)"
 
 
 class TestRunHappyPath:

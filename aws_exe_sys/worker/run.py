@@ -179,7 +179,7 @@ def run(payload: SimplePayload) -> str:
         result = ExecutionResult(
             trigger_id=payload.trigger_id,
             status="failed",
-            error=str(exc),
+            error=f"{exc} ({type(exc).__name__})",
         )
 
     finally:
