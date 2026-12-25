@@ -47,28 +47,35 @@ class TestCodebuildProjectResourceUnchanged:
 
 
 class TestDirectModeBuildspec:
-    def test_buildspec_installs_the_tools_from_engine_zip(self):
+    def test_buildspec_local_reinstates_pre_c013a7b_phases(self):
         source = CODEBUILD_TERRAFORM.read_text()
         buildspec = source.split("direct_mode_buildspec = <<-BUILDSPEC")[1].split("BUILDSPEC")[0]
 
-        # One phase, four commands, in order: pull engine.zip, unpack it, put
-        # its sops + age into /usr/local/bin, run the ENGINE_TASK_ROOT entrypoint.
-        assert "install:" not in buildspec
-        assert re.findall(r"^\s+- (.*)$", buildspec, re.M) == [
-            'aws s3 cp "s3://$ENGINE_ZIP_S3_BUCKET/$ENGINE_ZIP_S3_KEY" /tmp/engine.zip',
-            "mkdir -p /work && unzip -q /tmp/engine.zip -d /work",
-            "install -m 0755 /work/bin/sops /work/bin/age /work/bin/age-keygen /usr/local/bin/",
-            "ENGINE_TASK_ROOT=/work bash /work/aws_exe_sys/worker/entrypoint.sh",
-        ]
+        # install phase: pinned sops + age into /usr/local/bin.
+        assert (
+            '- curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors "$SOPS_URL" -o /usr/local/bin/sops && chmod +x /usr/local/bin/sops'
+            in buildspec
+        )
+        assert (
+            '- curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors "$AGE_URL" | tar xz --strip-components=1 -C /usr/local/bin age/age age/age-keygen'
+            in buildspec
+        )
+        # build phase: engine.zip pull + ENGINE_TASK_ROOT entrypoint invocation.
+        assert '- aws s3 cp "s3://$ENGINE_ZIP_S3_BUCKET/$ENGINE_ZIP_S3_KEY" /tmp/engine.zip' in buildspec
+        assert "- mkdir -p /work && unzip -q /tmp/engine.zip -d /work" in buildspec
+        assert "- ENGINE_TASK_ROOT=/work bash /work/aws_exe_sys/worker/entrypoint.sh" in buildspec
         # The buildspec only ever pulls the ENGINE artifact - the workload zip
         # (s3_package_uri) is fetched by the worker itself via fetch_code_s3.
         assert "s3_package_uri" not in buildspec
         assert "S3_PACKAGE_URI" not in buildspec
 
-    def test_no_tool_download_urls(self):
+    def test_pinned_tool_urls(self):
         source = CODEBUILD_TERRAFORM.read_text()
-        for gone in ("SOPS_URL", "AGE_URL", "direct_mode_sops_url", "direct_mode_age_url", "https://"):
-            assert gone not in source, f"{gone} is still in codebuild.tf"
+        assert (
+            'direct_mode_sops_url = "https://github.com/getsops/sops/releases/download/v3.9.4/sops-v3.9.4.linux.amd64"'
+            in source
+        )
+        assert 'direct_mode_age_url  = "https://dl.filippo.io/age/v1.2.1?for=linux/amd64"' in source
 
 
 class TestCodebuildRoleIam:

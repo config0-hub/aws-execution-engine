@@ -7,9 +7,8 @@
 # must be free to run its own buildspec commands in this container.
 FROM python:3.13-slim
 
-# Pinned to match scripts/build-zip.sh (all three) and
-# scripts/build-release-zip.sh (SOPS_VERSION/AGE_VERSION). Bump deliberately,
-# in every place.
+# Pinned to match infra/02-deploy/codebuild.tf (SOPS_URL/AGE_URL) and
+# scripts/build-zip.sh (TOFU_VERSION). Bump deliberately, in both places.
 ARG TOFU_VERSION=1.8.8
 ARG SOPS_VERSION=3.9.4
 ARG AGE_VERSION=1.2.1

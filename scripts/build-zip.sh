@@ -4,8 +4,7 @@
 # build-zip.sh — Package aws-execution-engine as a Lambda zip + 2 Lambda Layers.
 #
 # Produces (in dist/):
-#   engine.zip         — aws_exe_sys/ source + pip-installed runtime deps +
-#                        bin/{sops,age,age-keygen}.
+#   engine.zip         — aws_exe_sys/ source + pip-installed runtime deps.
 #                        Used by direct-mode CodeBuild only: the Lambdas and
 #                        engine-image CodeBuild run the engine image.
 #   tofu-layer.zip     — bin/tofu               (no Lambda uses it)
@@ -111,22 +110,6 @@ stage_layer_provenance() {
 echo "=== Copy source into container ==="
 lambda_zip_copy_tree_to_container "$SVC_DIR/aws_exe_sys" "$CONTAINER" /build/python
 
-echo "=== Download sops and age, copy into container ==="
-# engine.zip carries them in bin/ for the direct-mode buildspec; the same files
-# go into sops-age-layer.zip below.
-SOPS_BUILD_DIR="$LAMBDA_ZIP_BUILD_DIR/sops-age-layer/bin"
-mkdir -p "$SOPS_BUILD_DIR"
-
-curl -fsSL "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.amd64" \
-    -o "$SOPS_BUILD_DIR/sops"
-chmod +x "$SOPS_BUILD_DIR/sops"
-
-curl -fsSL "https://dl.filippo.io/age/v${AGE_VERSION}?for=linux/amd64" \
-    | tar xz --strip-components=1 -C "$SOPS_BUILD_DIR" age/age age/age-keygen
-chmod +x "$SOPS_BUILD_DIR/age" "$SOPS_BUILD_DIR/age-keygen"
-
-lambda_zip_copy_tree_to_container "$SOPS_BUILD_DIR" "$CONTAINER" /build/python
-
 echo "=== Zip inside container ==="
 lambda_zip_create_archive_in_container "$CONTAINER" /build/python "/build/engine.zip"
 
@@ -135,15 +118,6 @@ lambda_zip_copy_from_container "$CONTAINER" /build/engine.zip "$LAMBDA_ZIP_PATH"
 
 echo "=== Verify engine.zip ==="
 lambda_zip_verify_archive "$LAMBDA_ZIP_PATH" 52428800 1048576
-python3 - "$LAMBDA_ZIP_PATH" <<'PY'
-import sys
-import zipfile
-
-with zipfile.ZipFile(sys.argv[1]) as archive:
-    missing = {"bin/sops", "bin/age", "bin/age-keygen"}.difference(archive.namelist())
-if missing:
-    raise SystemExit(f"ERROR: engine.zip is missing: {sorted(missing)}")
-PY
 
 # ── tofu-layer.zip ─────────────────────────────────────────────────────────────
 # curl + host-side zip: no Docker volume mounts, safe with any DOCKER_HOST.
@@ -162,7 +136,18 @@ stage_layer_provenance "$LAMBDA_ZIP_BUILD_DIR/tofu-layer"
 
 # ── sops-age-layer.zip ─────────────────────────────────────────────────────────
 
+SOPS_BUILD_DIR="$LAMBDA_ZIP_BUILD_DIR/sops-age-layer/bin"
+mkdir -p "$SOPS_BUILD_DIR"
+
 echo "=== sops-age-layer.zip ==="
+curl -fsSL "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.amd64" \
+    -o "$SOPS_BUILD_DIR/sops"
+chmod +x "$SOPS_BUILD_DIR/sops"
+
+curl -fsSL "https://dl.filippo.io/age/v${AGE_VERSION}?for=linux/amd64" \
+    | tar xz --strip-components=1 -C "$SOPS_BUILD_DIR" age/age age/age-keygen
+chmod +x "$SOPS_BUILD_DIR/age" "$SOPS_BUILD_DIR/age-keygen"
+
 stage_layer_provenance "$LAMBDA_ZIP_BUILD_DIR/sops-age-layer"
 ( cd "$LAMBDA_ZIP_BUILD_DIR/sops-age-layer" && zip -qr "$LAMBDA_ZIP_DIST_DIR/sops-age-layer.zip" . )
 

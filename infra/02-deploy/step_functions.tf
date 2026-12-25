@@ -80,9 +80,9 @@ locals {
 
   # The one shared 12-entry EnvironmentVariablesOverride list, built from the
   # codebuild_payload_defaults keys above. BOTH Task states (RunCodeBuild and
-  # RunCodeBuildDirect) carry exactly this list - the two direct-only env
-  # vars (ENGINE_ZIP_S3_BUCKET / ENGINE_ZIP_S3_KEY) are appended ONLY on
-  # RunCodeBuildDirect's own Parameters, never here.
+  # RunCodeBuildDirect) carry exactly this list - the four direct-only env
+  # vars (ENGINE_ZIP_S3_BUCKET / ENGINE_ZIP_S3_KEY / SOPS_URL / AGE_URL) are
+  # appended ONLY on RunCodeBuildDirect's own Parameters, never here.
   codebuild_env_overrides = [
     {
       Name      = "TRIGGER_ID"
@@ -233,13 +233,13 @@ resource "aws_sfn_state_machine" "codebuild" {
         # Direct mode (execution_mode = "direct"): START-time identical to
         # RunCodeBuild - same project, same shared 12-entry env-override list,
         # same Catch -> FinalizeResult, same sfn_timeout_seconds /
-        # build_timeout_minutes threading - PLUS the six direct-only
+        # build_timeout_minutes threading - PLUS the eight direct-only
         # StartBuild Parameters below, which exist ONLY on this Task: the
         # static dispatcher-owned buildspec (codebuild.tf locals), the managed
         # standard:7.0 image, privileged mode (docker-in-docker), CODEBUILD
         # pull credentials (public AWS-managed image; the project's
         # SERVICE_ROLE default is for the private tenant ECR pull), and the
-        # two env vars the buildspec reads to fetch engine.zip.
+        # four env vars the buildspec reads to fetch/run engine.zip.
         Type               = "Task"
         Resource           = "arn:${data.aws_partition.current.partition}:states:::codebuild:startBuild.sync"
         TimeoutSecondsPath = "$.sfn_timeout_seconds"
@@ -260,6 +260,16 @@ resource "aws_sfn_state_machine" "codebuild" {
             {
               Name  = "ENGINE_ZIP_S3_KEY"
               Value = var.engine_zip_s3_key
+              Type  = "PLAINTEXT"
+            },
+            {
+              Name  = "SOPS_URL"
+              Value = local.direct_mode_sops_url
+              Type  = "PLAINTEXT"
+            },
+            {
+              Name  = "AGE_URL"
+              Value = local.direct_mode_age_url
               Type  = "PLAINTEXT"
             },
           ])
