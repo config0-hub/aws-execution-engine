@@ -178,7 +178,7 @@ class TestWorkerCallback:
 
         with (
             patch("boto3.client", side_effect=_make_boto3_dispatcher({"s3": mock_s3})),
-            patch("aws_exe_sys.worker.callback.urllib.request.urlopen") as mock_urlopen,
+            patch("aws_exe_sys.common.callback.urllib.request.urlopen") as mock_urlopen,
         ):
             result = handler(_valid_event(
                 commands_b64=_b64_cmds(["echo integration-test-output"]),
@@ -204,7 +204,7 @@ class TestWorkerCallback:
 
         with (
             patch("boto3.client", side_effect=_make_boto3_dispatcher({"s3": mock_s3})),
-            patch("aws_exe_sys.worker.callback.urllib.request.urlopen") as mock_urlopen,
+            patch("aws_exe_sys.common.callback.urllib.request.urlopen") as mock_urlopen,
         ):
             result = handler(_valid_event(commands_b64=_b64_cmds(["echo no-callback"])))
 
@@ -218,7 +218,7 @@ class TestWorkerCallback:
 
         with (
             patch("boto3.client", side_effect=_make_boto3_dispatcher({"s3": mock_s3})),
-            patch("aws_exe_sys.worker.callback.urllib.request.urlopen") as mock_urlopen,
+            patch("aws_exe_sys.common.callback.urllib.request.urlopen") as mock_urlopen,
         ):
             mock_urlopen.side_effect = urllib.error.URLError("connection refused")
 

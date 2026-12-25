@@ -1,4 +1,4 @@
-"""Unit tests for aws_exe_sys/worker/sops.py — engine-side SOPS operations."""
+"""Unit tests for aws_exe_sys/common/sops.py — engine-side SOPS operations."""
 
 import json
 import time
@@ -7,9 +7,8 @@ from unittest.mock import MagicMock, patch
 from botocore.exceptions import ClientError
 import pytest
 
-from aws_exe_sys.worker import sops
-from aws_exe_sys.worker.deadline import ExecutionTimedOut
-from aws_exe_sys.worker.sops import (
+from aws_exe_sys.common import sops
+from aws_exe_sys.common.sops import (
     SopsKeyExpired,
     decrypt_env,
     decrypt_with_kms,
@@ -17,6 +16,7 @@ from aws_exe_sys.worker.sops import (
     fetch_sops_key_ssm,
     handle_sops,
 )
+from aws_exe_sys.common.subprocess_runner import ExecutionTimedOut
 
 
 def _far() -> float:
@@ -46,7 +46,7 @@ class TestRunCmd:
 
 
 class TestFetchSopsKeySsm:
-    @patch("aws_exe_sys.worker.sops.boto3.client")
+    @patch("aws_exe_sys.common.sops.boto3.client")
     def test_success_returns_value(self, mock_client_factory):
         mock_ssm = MagicMock()
         mock_client_factory.return_value = mock_ssm
@@ -57,7 +57,7 @@ class TestFetchSopsKeySsm:
         assert result == "AGE-SECRET-KEY-1ABC"
         mock_ssm.get_parameter.assert_called_once_with(Name="/exe-sys/sops-keys/run-1/000", WithDecryption=True)
 
-    @patch("aws_exe_sys.worker.sops.boto3.client")
+    @patch("aws_exe_sys.common.sops.boto3.client")
     def test_raises_domain_error_on_missing(self, mock_client_factory):
         mock_ssm = MagicMock()
         mock_client_factory.return_value = mock_ssm
@@ -76,7 +76,7 @@ class TestFetchSopsKeySsm:
 
         assert "/exe-sys/sops-keys/run-expired/000" in str(exc.value)
 
-    @patch("aws_exe_sys.worker.sops.boto3.client")
+    @patch("aws_exe_sys.common.sops.boto3.client")
     def test_raises_domain_error_on_access_denied(self, mock_client_factory):
         mock_ssm = MagicMock()
         mock_client_factory.return_value = mock_ssm
@@ -93,7 +93,7 @@ class TestFetchSopsKeySsm:
         with pytest.raises(SopsKeyExpired):
             fetch_sops_key_ssm("/exe-sys/sops-keys/run-1/000", deadline=_far())
 
-    @patch("aws_exe_sys.worker.sops.boto3.client")
+    @patch("aws_exe_sys.common.sops.boto3.client")
     def test_reraises_unexpected_client_error(self, mock_client_factory):
         mock_ssm = MagicMock()
         mock_client_factory.return_value = mock_ssm
@@ -112,7 +112,7 @@ class TestFetchSopsKeySsm:
 
 
 class TestDeleteSopsKeySsm:
-    @patch("aws_exe_sys.worker.sops.boto3.client")
+    @patch("aws_exe_sys.common.sops.boto3.client")
     def test_deletes_parameter(self, mock_client_factory):
         mock_ssm = MagicMock()
         mock_client_factory.return_value = mock_ssm
@@ -121,7 +121,7 @@ class TestDeleteSopsKeySsm:
 
         mock_ssm.delete_parameter.assert_called_once_with(Name="/exe-sys/sops-keys/run-1/000")
 
-    @patch("aws_exe_sys.worker.sops.boto3.client")
+    @patch("aws_exe_sys.common.sops.boto3.client")
     def test_ignores_already_deleted(self, mock_client_factory):
         mock_ssm = MagicMock()
         mock_client_factory.return_value = mock_ssm
@@ -140,7 +140,7 @@ class TestDeleteSopsKeySsm:
 
 
 class TestDecryptEnv:
-    @patch("aws_exe_sys.worker.sops._run_cmd")
+    @patch("aws_exe_sys.common.sops._run_cmd")
     def test_decrypt_with_key_string(self, mock_run_cmd):
         mock_run_cmd.return_value = json.dumps({"KEY1": "val1", "KEY2": "val2"})
 
@@ -150,7 +150,7 @@ class TestDecryptEnv:
         call_args = mock_run_cmd.call_args[0][0]
         assert "--decrypt" in call_args
 
-    @patch("aws_exe_sys.worker.sops._run_cmd")
+    @patch("aws_exe_sys.common.sops._run_cmd")
     @patch("os.path.isfile", return_value=True)
     def test_decrypt_with_key_file(self, mock_isfile, mock_run_cmd):
         mock_run_cmd.return_value = json.dumps({"KEY": "val"})
@@ -163,7 +163,7 @@ class TestDecryptEnv:
 
 
 class TestDecryptWithKms:
-    @patch("aws_exe_sys.worker.sops._run_cmd")
+    @patch("aws_exe_sys.common.sops._run_cmd")
     def test_decrypt_returns_env_vars(self, mock_run_cmd):
         mock_run_cmd.return_value = json.dumps({"AWS_ACCESS_KEY_ID": "AKIA...", "DB_PASS": "secret"})
 
@@ -186,7 +186,7 @@ class TestDecryptWithKms:
         else:
             assert mock_run_cmd.call_args[1].get("env") is None
 
-    @patch("aws_exe_sys.worker.sops._run_cmd")
+    @patch("aws_exe_sys.common.sops._run_cmd")
     def test_decrypt_raises_on_failure(self, mock_run_cmd):
         mock_run_cmd.side_effect = RuntimeError("Command failed: sops --decrypt\nKMS error")
 
@@ -205,9 +205,9 @@ class TestHandleSops:
         result = handle_sops("/tmp/workdir", deadline=_far())
         assert result == {}
 
-    @patch("aws_exe_sys.worker.sops.delete_sops_key_ssm")
-    @patch("aws_exe_sys.worker.sops.decrypt_env")
-    @patch("aws_exe_sys.worker.sops.fetch_sops_key_ssm")
+    @patch("aws_exe_sys.common.sops.delete_sops_key_ssm")
+    @patch("aws_exe_sys.common.sops.decrypt_env")
+    @patch("aws_exe_sys.common.sops.fetch_sops_key_ssm")
     def test_ssm_path_fetch_decrypt_delete(self, mock_fetch, mock_decrypt, mock_delete):
         mock_fetch.return_value = "AGE-SECRET-KEY-1ABC"
         mock_decrypt.return_value = {"DB_PASS": "secret", "API_KEY": "abc123"}
@@ -225,7 +225,7 @@ class TestHandleSops:
         mock_decrypt.assert_called_once_with("/tmp/workdir/secrets.enc.json", "AGE-SECRET-KEY-1ABC", deadline=deadline)
         mock_delete.assert_called_once_with("/exe-sys/sops-keys/run-1/000", deadline=deadline)
 
-    @patch("aws_exe_sys.worker.sops.fetch_sops_key_ssm")
+    @patch("aws_exe_sys.common.sops.fetch_sops_key_ssm")
     def test_ssm_path_raises_sops_key_expired(self, mock_fetch):
         mock_fetch.side_effect = SopsKeyExpired("Key expired")
 
@@ -237,9 +237,9 @@ class TestHandleSops:
                 deadline=_far(),
             )
 
-    @patch("aws_exe_sys.worker.sops.delete_sops_key_ssm")
-    @patch("aws_exe_sys.worker.sops.decrypt_env")
-    @patch("aws_exe_sys.worker.sops.fetch_sops_key_ssm")
+    @patch("aws_exe_sys.common.sops.delete_sops_key_ssm")
+    @patch("aws_exe_sys.common.sops.decrypt_env")
+    @patch("aws_exe_sys.common.sops.fetch_sops_key_ssm")
     def test_ssm_deletion_failure_is_raised(self, mock_fetch, mock_decrypt, mock_delete):
         mock_fetch.return_value = "AGE-SECRET-KEY-1ABC"
         mock_decrypt.return_value = {"KEY": "value"}
@@ -258,7 +258,7 @@ class TestHandleSops:
 
         mock_delete.assert_called_once()
 
-    @patch("aws_exe_sys.worker.sops.decrypt_with_kms")
+    @patch("aws_exe_sys.common.sops.decrypt_with_kms")
     def test_kms_path(self, mock_decrypt_kms):
         mock_decrypt_kms.return_value = {"AWS_ACCESS_KEY_ID": "AKIA...", "SECRET": "xyz"}
 

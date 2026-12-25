@@ -1,4 +1,4 @@
-"""Unit tests for aws_exe_sys/worker/subprocess_runner.py and deadline.py."""
+"""Unit tests for aws_exe_sys/common/subprocess_runner.py."""
 
 import os
 from pathlib import Path
@@ -8,8 +8,12 @@ import time
 from botocore.exceptions import ConnectTimeoutError, ReadTimeoutError
 import pytest
 
-from aws_exe_sys.worker.deadline import ExecutionTimedOut, boto_config_until, until_deadline
-from aws_exe_sys.worker.subprocess_runner import run_commands
+from aws_exe_sys.common.subprocess_runner import (
+    ExecutionTimedOut,
+    boto_config_until,
+    run_commands,
+    until_deadline,
+)
 
 
 def _far() -> float:

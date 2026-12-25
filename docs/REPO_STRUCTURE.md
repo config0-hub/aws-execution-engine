@@ -6,7 +6,10 @@ aws-exe-sys/
 │   ├── common/
 │   │   ├── payload.py          # SimplePayload + validation
 │   │   ├── lambda_handler.py    # event normalization helpers
-│   │   └── result_writer.py     # ExecutionResult schema, S3 URI parser + S3 writer
+│   │   ├── result_writer.py     # ExecutionResult schema, S3 URI parser + S3 writer
+│   │   ├── sops.py             # sops decrypt path
+│   │   ├── callback.py         # best-effort completion callback
+│   │   └── subprocess_runner.py # command execution helpers + the execution deadline
 │   ├── init_job/
 │   │   ├── handler.py          # API/Lambda entry for dispatch
 │   │   ├── validate.py         # preflight resource checks
@@ -16,10 +19,6 @@ aws-exe-sys/
 │   └── worker/
 │       ├── handler.py          # worker Lambda entry
 │       ├── run.py              # execute payload commands and write result
-│       ├── deadline.py         # the one execution deadline
-│       ├── sops.py             # sops decrypt path
-│       ├── subprocess_runner.py # run the commands in order
-│       ├── callback.py         # best-effort completion callback
 │       └── entrypoint.sh
 ├── infra/
 │   ├── 00-bootstrap

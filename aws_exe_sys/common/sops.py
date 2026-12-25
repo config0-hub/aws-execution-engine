@@ -13,7 +13,7 @@ import time
 import boto3
 from botocore.exceptions import ClientError
 
-from aws_exe_sys.worker.deadline import (
+from aws_exe_sys.common.subprocess_runner import (
     ExecutionTimedOut,
     boto_config_until,
     run_until_deadline,
