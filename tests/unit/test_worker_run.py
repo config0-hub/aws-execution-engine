@@ -19,10 +19,10 @@ import pytest
 
 from aws_exe_sys.common.payload import SimplePayload
 from aws_exe_sys.common.result_writer import ExecutionResult, StepResult
+from aws_exe_sys.worker.deadline import ExecutionTimedOut
 from aws_exe_sys.worker.handler import handler
 from aws_exe_sys.worker.run import cleanup_stale_workdirs, run
 from aws_exe_sys.worker.sops import SopsKeyExpired
-from aws_exe_sys.worker.subprocess_runner import ExecutionTimedOut
 
 
 def _encode_commands(commands: list[str]) -> str:

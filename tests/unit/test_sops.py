@@ -8,6 +8,7 @@ from botocore.exceptions import ClientError
 import pytest
 
 from aws_exe_sys.worker import sops
+from aws_exe_sys.worker.deadline import ExecutionTimedOut
 from aws_exe_sys.worker.sops import (
     SopsKeyExpired,
     decrypt_env,
@@ -16,7 +17,6 @@ from aws_exe_sys.worker.sops import (
     fetch_sops_key_ssm,
     handle_sops,
 )
-from aws_exe_sys.worker.subprocess_runner import ExecutionTimedOut
 
 
 def _far() -> float:
