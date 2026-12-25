@@ -72,6 +72,26 @@ def test_invalid_codebuild_payload_writes_pre_run_failure_marker(stalled_aws):
     }
 
 
+@pytest.mark.parametrize(
+    ("name", "value", "reason"),
+    [
+        ("SOPS_TYPE", "none", "sops_type must be one of ['kms', 'ssm'] or None, got 'none'"),
+        ("SOPS_TYPE", "null", "sops_type must be one of ['kms', 'ssm'] or None, got 'null'"),
+        ("SOPS_TYPE", " ", "sops_type must be one of ['kms', 'ssm'] or None, got ' '"),
+        ("CALLBACK_TOKEN", "none", "callback_url is required when callback_token is set"),
+    ],
+)
+def test_only_an_empty_variable_means_absent(stalled_aws, name, value, reason):
+    proc = _run_codebuild_entry(**{name: value})
+
+    assert proc.returncode != 0
+    assert _only_marker(stalled_aws)["error"] == f"pre-run failure: {reason}"
+
+    empty = _run_codebuild_entry(**{name: ""})
+    assert empty.returncode == 0, empty.stderr
+    assert _only_marker(stalled_aws)["status"] == "succeeded"
+
+
 @pytest.mark.parametrize("done_endpoint", ["", "not-an-s3-uri"])
 def test_invalid_codebuild_payload_without_usable_done_endpoint_writes_no_marker(stalled_aws, done_endpoint):
     """There is nowhere to write to: the reason is in the log only, and the build still fails."""

@@ -66,14 +66,20 @@ def handler(event: dict[str, Any], context: Any = None) -> dict:
 
 
 def _payload_from_env() -> SimplePayload:
-    """Build the payload of a CodeBuild run from its environment variables."""
-    return SimplePayload.from_dict(
-        {
-            f.name: os.environ.get(f.name.upper(), "")
-            for f in fields(SimplePayload)
-            if f.name not in _DISPATCH_ONLY_FIELDS
-        }
-    )
+    """Build the payload of a CodeBuild run from its environment variables.
+
+    Only an empty value means absent here. from_dict() would also drop the
+    texts "null" and "none" and blank text, which validate() must refuse.
+    """
+    values: dict[str, Any] = {
+        f.name: os.environ.get(f.name.upper(), "")
+        for f in fields(SimplePayload)
+        if f.name not in _DISPATCH_ONLY_FIELDS
+    }
+    for name in ("sops_type", "sops_path", "callback_url", "callback_token"):
+        values[name] = values[name] or None
+    values["timeout_seconds"] = SimplePayload._coerce_int(values["timeout_seconds"])
+    return SimplePayload(**values)
 
 
 if __name__ == "__main__":
