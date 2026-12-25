@@ -45,7 +45,7 @@ def _read_result(s3_client) -> dict:
 
 
 def test_missing_marker_creates_failed_execution_result(s3_client):
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         response = finalizer_handler.handler(_event({"Error": "CodeBuild.BuildFailed", "Cause": "build FAILED"}))
 
     assert response == {"status": "created", "trigger_id": "trg-001"}
@@ -60,7 +60,7 @@ def test_existing_worker_marker_is_preserved(s3_client):
     worker_result = b'{"trigger_id":"trg-001","status":"succeeded","steps":[]}'
     s3_client.put_object(Bucket="done-bucket", Key="trg-001/result.json", Body=worker_result)
 
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         response = finalizer_handler.handler(_event())
 
     assert response == {"status": "preserved", "trigger_id": "trg-001"}
@@ -69,7 +69,7 @@ def test_existing_worker_marker_is_preserved(s3_client):
 
 
 def test_success_without_marker_is_failed_contract_outcome(s3_client):
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         finalizer_handler.handler(_event({"outcome": "succeeded"}))
 
     assert _read_result(s3_client)["error"].startswith("codebuild_succeeded_without_result:")
@@ -85,7 +85,7 @@ def test_success_without_marker_is_failed_contract_outcome(s3_client):
     ],
 )
 def test_terminal_context_has_stable_classification(s3_client, terminal_context, classification):
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         finalizer_handler.handler(_event(terminal_context))
 
     assert _read_result(s3_client)["error"].startswith(f"{classification}:")
@@ -112,7 +112,7 @@ def test_non_precondition_s3_error_propagates():
     )
 
     with (
-        patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client),
+        patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client),
         pytest.raises(ClientError),
     ):
         finalizer_handler.handler(_event())
@@ -125,14 +125,14 @@ def test_precondition_failure_is_success():
         "PutObject",
     )
 
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         response = finalizer_handler.handler(_event())
 
     assert response["status"] == "preserved"
 
 
 def test_duplicate_invocation_is_idempotent(s3_client):
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         first = finalizer_handler.handler(_event({"Error": "CodeBuild.BuildFailed", "Cause": "FAILED"}))
         first_body = _read_result(s3_client)
         second = finalizer_handler.handler(_event({"outcome": "succeeded"}))

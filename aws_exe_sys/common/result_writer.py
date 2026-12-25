@@ -7,6 +7,7 @@ import json
 import re
 
 import boto3
+from botocore.exceptions import ClientError
 
 _S3_URI_RE = re.compile(r"^s3://([^/]+)/(.+)$")
 
@@ -44,6 +45,11 @@ def _parse_s3_uri(uri: str) -> tuple[str, str]:
     return m.group(1), m.group(2)
 
 
+def _serialize(result: ExecutionResult) -> bytes:
+    """Return the marker body, the same bytes for both writers."""
+    return json.dumps(result.to_dict(), indent=2).encode("utf-8")
+
+
 def write_result(
     done_endpoint: str,
     result: ExecutionResult,
@@ -62,6 +68,25 @@ def write_result(
     bucket, key = _parse_s3_uri(done_endpoint)
     if s3_client is None:
         s3_client = boto3.client("s3")
-    body = json.dumps(result.to_dict(), indent=2)
-    s3_client.put_object(Bucket=bucket, Key=key, Body=body.encode("utf-8"))
+    # No ContentType: openci-tf refuses a worker-written marker that names one.
+    s3_client.put_object(Bucket=bucket, Key=key, Body=_serialize(result))
     return key
+
+
+def write_result_if_absent(done_endpoint: str, result: ExecutionResult) -> bool:
+    """Create the marker only when none exists. True = created, False = one was there."""
+    bucket, key = _parse_s3_uri(done_endpoint)
+    s3_client = boto3.client("s3")
+    try:
+        s3_client.put_object(
+            Bucket=bucket,
+            Key=key,
+            Body=_serialize(result),
+            ContentType="application/json",
+            IfNoneMatch="*",
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] in ("PreconditionFailed", "412"):
+            return False
+        raise
+    return True

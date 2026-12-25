@@ -5,10 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import boto3
-from botocore.exceptions import ClientError
-
-from aws_exe_sys.common.result_writer import ExecutionResult, _parse_s3_uri
+from aws_exe_sys.common.result_writer import ExecutionResult, write_result_if_absent
 
 _SUCCEEDED = "codebuild_succeeded_without_result"
 _FAILED = "codebuild_failed_without_result"
@@ -73,7 +70,6 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, str]:
     trigger_id = _require_non_empty_string(event, "trigger_id")
     done_endpoint = _require_non_empty_string(event, "done_endpoint")
     terminal_context = _require_terminal_context(event)
-    bucket, key = _parse_s3_uri(done_endpoint)
 
     result = ExecutionResult(
         trigger_id=trigger_id,
@@ -81,21 +77,7 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, str]:
         steps=[],
         error=_fallback_error(terminal_context),
     )
-    body = json.dumps(result.to_dict(), indent=2).encode("utf-8")
-    s3_client = boto3.client("s3")
 
-    try:
-        s3_client.put_object(
-            Bucket=bucket,
-            Key=key,
-            Body=body,
-            ContentType="application/json",
-            IfNoneMatch="*",
-        )
-    except ClientError as exc:
-        error_code = exc.response["Error"]["Code"]
-        if error_code in ("PreconditionFailed", "412"):
-            return {"status": "preserved", "trigger_id": trigger_id}
-        raise
-
-    return {"status": "created", "trigger_id": trigger_id}
+    if write_result_if_absent(done_endpoint, result):
+        return {"status": "created", "trigger_id": trigger_id}
+    return {"status": "preserved", "trigger_id": trigger_id}

@@ -11,6 +11,7 @@ from aws_exe_sys.common.result_writer import (
     StepResult,
     _parse_s3_uri,
     write_result,
+    write_result_if_absent,
 )
 
 
@@ -126,3 +127,21 @@ class TestWriteResult:
         result = ExecutionResult(trigger_id="t", status="succeeded")
         with pytest.raises(ValueError, match="Invalid S3 URI"):
             write_result("not-an-s3-uri", result, s3_client=s3_client)
+
+
+class TestWriteResultIfAbsent:
+    def test_creates_the_marker_once_and_keeps_the_first(self, s3_client):
+        uri = "s3://done-bucket/trg-7/result.json"
+        first = ExecutionResult(trigger_id="trg-7", status="failed", error="first")
+        second = ExecutionResult(trigger_id="trg-7", status="failed", error="second")
+
+        assert write_result_if_absent(uri, first) is True
+        assert write_result_if_absent(uri, second) is False
+
+        obj = s3_client.get_object(Bucket="done-bucket", Key="trg-7/result.json")
+        assert json.loads(obj["Body"].read().decode()) == first.to_dict()
+
+    def test_invalid_done_endpoint(self, s3_client):
+        result = ExecutionResult(trigger_id="t", status="failed")
+        with pytest.raises(ValueError, match="Invalid S3 URI"):
+            write_result_if_absent("not-an-s3-uri", result)
