@@ -26,7 +26,13 @@ def validate_payload_resources(payload: SimplePayload) -> list[str]:
     s3 = boto3.client("s3")
     try:
         s3.head_object(Bucket=bucket, Key=key)
-    except ClientError:
+    except ClientError as exc:
+        logger.error(
+            "head_object failed: trigger_id=%s uri=%s code=%s",
+            payload.trigger_id,
+            payload.s3_package_uri,
+            exc.response["Error"]["Code"],
+        )
         errors.append(f"S3 object not found: {payload.s3_package_uri}")
 
     # Verify SSM parameter exists when sops_type is "ssm"
@@ -34,7 +40,13 @@ def validate_payload_resources(payload: SimplePayload) -> list[str]:
         ssm = boto3.client("ssm")
         try:
             ssm.get_parameter(Name=payload.sops_path, WithDecryption=False)
-        except ClientError:
+        except ClientError as exc:
+            logger.error(
+                "get_parameter failed: trigger_id=%s path=%s code=%s",
+                payload.trigger_id,
+                payload.sops_path,
+                exc.response["Error"]["Code"],
+            )
             errors.append(f"SSM parameter not found: {payload.sops_path}")
 
     return errors
