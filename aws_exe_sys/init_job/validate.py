@@ -8,7 +8,7 @@ from botocore.exceptions import ClientError
 
 from aws_exe_sys.common.payload import SimplePayload
 
-logger = logging.getLogger("init_job.validate")
+logger = logging.getLogger(__name__)
 
 # A HeadObject error has no body, so botocore gives the HTTP status, "404", as
 # the code for a missing object and for a missing bucket. An answer with a body

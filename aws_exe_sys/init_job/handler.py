@@ -14,7 +14,7 @@ from aws_exe_sys.common.payload import PayloadValidationError, SimplePayload
 from aws_exe_sys.init_job.dispatcher import dispatch
 from aws_exe_sys.init_job.validate import validate_payload_resources
 
-logger = logging.getLogger("init_job")
+logger = logging.getLogger(__name__)
 
 _PAYLOAD_FIELDS = frozenset(f.name for f in fields(SimplePayload))
 
