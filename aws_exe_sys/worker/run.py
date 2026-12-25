@@ -4,8 +4,6 @@ Single entrypoint: ``run()`` always writes an ExecutionResult to the
 done_endpoint, even on failure. This is the key invariant.
 """
 
-import base64
-import json
 import logging
 import os
 from pathlib import Path
@@ -15,6 +13,7 @@ import time
 import zipfile
 
 from aws_exe_sys.common.callback import post_callback
+from aws_exe_sys.common.payload import SimplePayload
 from aws_exe_sys.common.result_writer import ExecutionResult, write_result
 from aws_exe_sys.common.sops import SopsKeyExpired, handle_sops
 from aws_exe_sys.common.subprocess_runner import (
@@ -86,18 +85,7 @@ def fetch_code_s3(s3_location: str, *, deadline: float) -> str:
     return work_dir
 
 
-def run(
-    trigger_id: str,
-    s3_package_uri: str,
-    sops_type: str | None,
-    sops_path: str | None,
-    commands_b64: str,
-    done_endpoint: str,
-    execution_target: str,
-    timeout_seconds: int,
-    callback_url: str | None = None,
-    callback_token: str | None = None,
-) -> str:
+def run(payload: SimplePayload) -> str:
     """Single worker entrypoint.
 
     Pipeline:
@@ -120,7 +108,7 @@ def run(
     Returns the final status string ("succeeded" or "failed").
     """
     started_at = time.monotonic()
-    deadline = started_at + timeout_seconds
+    deadline = started_at + payload.timeout_seconds
     result: ExecutionResult | None = None
 
     try:
@@ -128,15 +116,20 @@ def run(
         cleanup_stale_workdirs(deadline=deadline)
 
         # 2. Download and extract code package
-        work_dir = fetch_code_s3(s3_package_uri, deadline=deadline)
+        work_dir = fetch_code_s3(payload.s3_package_uri, deadline=deadline)
 
         # 3. Decrypt SOPS secrets if configured
         env_vars: dict[str, str] = {}
-        if sops_type is not None:
-            env_vars = handle_sops(work_dir, sops_type=sops_type, sops_path=sops_path, deadline=deadline)
+        if payload.sops_type is not None:
+            env_vars = handle_sops(
+                work_dir,
+                sops_type=payload.sops_type,
+                sops_path=payload.sops_path,
+                deadline=deadline,
+            )
 
         # 4. Decode commands
-        commands: list[str] = json.loads(base64.b64decode(commands_b64))
+        commands = payload.decode_commands()
 
         # 5. Build subprocess environment (no os.environ mutation)
         proc_env = os.environ.copy()
@@ -159,24 +152,24 @@ def run(
             status = "failed"
 
         result = ExecutionResult(
-            trigger_id=trigger_id,
+            trigger_id=payload.trigger_id,
             status=status,
             steps=steps,
         )
 
     except ExecutionTimedOut as exc:
-        logger.error("Execution timed out at %ss: %s", timeout_seconds, exc)
+        logger.error("Execution timed out at %ss: %s", payload.timeout_seconds, exc)
         result = ExecutionResult(
-            trigger_id=trigger_id,
+            trigger_id=payload.trigger_id,
             status="failed",
             steps=exc.steps,
-            error=f"execution timed out at {timeout_seconds} seconds: {exc}",
+            error=f"execution timed out at {payload.timeout_seconds} seconds: {exc}",
         )
 
     except SopsKeyExpired as exc:
         logger.error("SOPS key expired: %s", exc)
         result = ExecutionResult(
-            trigger_id=trigger_id,
+            trigger_id=payload.trigger_id,
             status="failed",
             error=f"sops_key_expired: {exc}",
         )
@@ -184,7 +177,7 @@ def run(
     except Exception as exc:
         logger.exception("Worker run failed")
         result = ExecutionResult(
-            trigger_id=trigger_id,
+            trigger_id=payload.trigger_id,
             status="failed",
             error=str(exc),
         )
@@ -193,7 +186,7 @@ def run(
         # Key invariant: ALWAYS write result to done_endpoint
         if result is None:
             result = ExecutionResult(
-                trigger_id=trigger_id,
+                trigger_id=payload.trigger_id,
                 status="failed",
                 error="unknown error — result was never set",
             )
@@ -201,17 +194,17 @@ def run(
         elapsed = time.monotonic() - started_at
         logger.info(
             "Worker finished: trigger_id=%s status=%s elapsed=%.2fs",
-            trigger_id,
+            payload.trigger_id,
             result.status,
             elapsed,
         )
 
         # A missing marker is indistinguishable from a running job to callers.
         # Do not report success when the terminal result could not be persisted.
-        write_result(done_endpoint, result)
+        write_result(payload.done_endpoint, result)
 
         # Best-effort completion callback, only after the marker write above
         # has succeeded. No-op when callback_url is absent.
-        post_callback(callback_url, callback_token, result)
+        post_callback(payload.callback_url, payload.callback_token, result)
 
     return result.status

@@ -50,18 +50,7 @@ def handler(event: dict[str, Any], context: Any = None) -> dict:
         payload = SimplePayload.from_dict(payload_dict)
         payload.validate()
         reached_run = True
-        status = run(
-            trigger_id=payload.trigger_id,
-            s3_package_uri=payload.s3_package_uri,
-            sops_type=payload.sops_type,
-            sops_path=payload.sops_path,
-            commands_b64=payload.commands_b64,
-            done_endpoint=payload.done_endpoint,
-            execution_target=payload.execution_target,
-            timeout_seconds=payload.timeout_seconds,
-            callback_url=payload.callback_url,
-            callback_token=payload.callback_token,
-        )
+        status = run(payload)
         return {"status": status}
     except (PayloadValidationError, ValueError, KeyError, TypeError) as exc:
         error_msg = f"pre-run failure: {exc}"
@@ -87,16 +76,5 @@ if __name__ == "__main__":
         callback_token=os.environ.get("CALLBACK_TOKEN") or None,
     )
     payload.validate()
-    status = run(
-        trigger_id=payload.trigger_id,
-        s3_package_uri=payload.s3_package_uri,
-        sops_type=payload.sops_type,
-        sops_path=payload.sops_path,
-        commands_b64=payload.commands_b64,
-        done_endpoint=payload.done_endpoint,
-        execution_target=payload.execution_target,
-        timeout_seconds=payload.timeout_seconds,
-        callback_url=payload.callback_url,
-        callback_token=payload.callback_token,
-    )
+    status = run(payload)
     exit(0 if status == "succeeded" else 1)
