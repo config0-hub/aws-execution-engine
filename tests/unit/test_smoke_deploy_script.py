@@ -50,10 +50,16 @@ echo "stub aws: unexpected call: $*" >&2
 exit 99
 """
 
+# Answers every call as the AWS CLI does when the session token has expired.
+_EXPIRED_TOKEN_AWS = r"""#!/usr/bin/env bash
+printf '\nAn error occurred (ExpiredToken) when calling the %s operation: The security token is expired\n' "$2" >&2
+exit 254
+"""
 
-def _run(tmp_path: Path, fail_on: str = "") -> subprocess.CompletedProcess[str]:
+
+def _run(tmp_path: Path, fail_on: str = "", stub_aws: str = _STUB_AWS) -> subprocess.CompletedProcess[str]:
     stub = tmp_path / "aws"
-    stub.write_text(_STUB_AWS)
+    stub.write_text(stub_aws)
     stub.chmod(0o755)
     env = {
         **os.environ,
@@ -89,3 +95,22 @@ def test_one_failed_check_runs_to_the_end_and_exits_non_zero(tmp_path, fail_on, 
     assert proc.stdout.count("PASS: ") == 6, proc.stdout
     assert proc.stdout.count("FAIL: ") == 1, proc.stdout
     assert proc.stdout.rstrip().endswith("Results: 6 passed, 1 failed"), proc.stdout
+
+
+def test_expired_token_error_is_printed(tmp_path):
+    proc = _run(tmp_path, stub_aws=_EXPIRED_TOKEN_AWS)
+
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    for old_text in (
+        f"FAIL: Lambda {PREFIX}-init-job not found",
+        f"FAIL: Lambda {PREFIX}-worker not found",
+        f"FAIL: Lambda {PREFIX}-finalizer not found",
+        f"FAIL: S3 bucket {PREFIX}-internal not found",
+        f"FAIL: S3 bucket {PREFIX}-done not found",
+        f"FAIL: CodeBuild project {PREFIX}-worker not found",
+        f"FAIL: Step Functions state machine {PREFIX}-codebuild not found",
+    ):
+        assert old_text in proc.stdout
+    # Read stdout only: the script's nested sts call already prints its error to stderr.
+    assert proc.stdout.count("(ExpiredToken)") == 7, proc.stdout
+    assert proc.stdout.rstrip().endswith("Results: 0 passed, 7 failed"), proc.stdout
