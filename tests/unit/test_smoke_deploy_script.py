@@ -27,7 +27,11 @@ for arg in "$@"; do
 	fi
 done
 case "$call" in
-"lambda get-function" | "s3api head-bucket" | "stepfunctions describe-state-machine")
+"lambda get-function" | "stepfunctions describe-state-machine")
+	exit 0
+	;;
+"s3api head-bucket")
+	echo '{"BucketRegion": "us-east-1"}'
 	exit 0
 	;;
 "codebuild batch-get-projects")
@@ -89,6 +93,8 @@ def test_healthy_engine_runs_every_check_and_exits_zero(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert proc.stdout.count("PASS: ") == 7, proc.stdout
     assert "FAIL: " not in proc.stdout
+    # The answer of each head-bucket call is shown.
+    assert proc.stdout.count('{"BucketRegion": "us-east-1"}') == 2, proc.stdout
     assert proc.stdout.rstrip().endswith("Results: 7 passed, 0 failed"), proc.stdout
 
 

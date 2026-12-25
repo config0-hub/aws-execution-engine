@@ -32,18 +32,19 @@ for SUFFIX in init-job worker finalizer; do
 	fi
 done
 
+# The bucket and CodeBuild checks use stdout, so their stderr goes to a file.
+errfile="$(mktemp)"
+trap 'rm -f "$errfile"' EXIT
+
 for BUCKET in "$INTERNAL_BUCKET" "$DONE_BUCKET"; do
-	if err="$(aws s3api head-bucket --bucket "$BUCKET" --region "$AWS_REGION" 2>&1 >/dev/null)"; then
+	if aws s3api head-bucket --bucket "$BUCKET" --region "$AWS_REGION" 2>"$errfile"; then
 		pass "S3 bucket $BUCKET exists"
 	else
-		fail "S3 bucket $BUCKET not found: $err"
+		fail "S3 bucket $BUCKET not found: $(<"$errfile")"
 	fi
 done
 
 # A missing project is not an error: AWS exits 0 and lists its name under projectsNotFound.
-# stderr has its own file, so that a CLI warning does not end up in the name.
-errfile="$(mktemp)"
-trap 'rm -f "$errfile"' EXIT
 if ! out="$(aws codebuild batch-get-projects --names "${PREFIX}-worker" --region "$AWS_REGION" --query 'projects[].name' --output text 2>"$errfile")"; then
 	fail "CodeBuild project ${PREFIX}-worker not found: $(<"$errfile")"
 elif [ "$out" = "${PREFIX}-worker" ]; then
