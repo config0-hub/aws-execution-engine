@@ -34,6 +34,24 @@ def _require_terminal_context(event: dict[str, Any]) -> dict[str, Any]:
     return terminal_context
 
 
+def _terminal_text(terminal_context: dict[str, Any]) -> str:
+    """Return the text to classify: the error name plus the build's own status.
+
+    A real Cause is the whole CodeBuild record, whose field and variable names
+    contain TIMEOUT for every build, so only its BuildStatus is searched.
+    """
+    if "outcome" in terminal_context:
+        return json.dumps(terminal_context, sort_keys=True, separators=(",", ":")).upper()
+
+    cause = terminal_context["Cause"]
+    try:
+        status = json.loads(cause)["Build"]["BuildStatus"]
+    except (ValueError, KeyError, TypeError):
+        # Not a build record, such as a StartBuild refusal: search the text as it is.
+        status = cause
+    return f"{terminal_context['Error']} {status}".upper()
+
+
 def _classify_terminal_context(terminal_context: dict[str, Any]) -> str:
     if "outcome" in terminal_context:
         outcome = terminal_context["outcome"]
@@ -46,12 +64,13 @@ def _classify_terminal_context(terminal_context: dict[str, Any]) -> str:
     else:
         return _TERMINAL_RESULT_MISSING
 
-    serialized = json.dumps(terminal_context, sort_keys=True, separators=(",", ":")).upper()
-    if any(token in serialized for token in ("TIMED_OUT", "TIMED OUT", "TIMEOUT", "STATES.TIMEOUT")):
+    # The error name of a failed build is States.TaskFailed, so FAILED is checked last.
+    text = _terminal_text(terminal_context)
+    if any(token in text for token in ("TIMED_OUT", "TIMED OUT", "TIMEOUT", "STATES.TIMEOUT")):
         return _TIMED_OUT
-    elif any(token in serialized for token in ("STOPPED", "ABORTED", "CANCELLED", "CANCELED")):
+    elif any(token in text for token in ("STOPPED", "ABORTED", "CANCELLED", "CANCELED")):
         return _STOPPED
-    elif any(token in serialized for token in ("FAILED", "FAULT")):
+    elif any(token in text for token in ("FAILED", "FAULT")):
         return _FAILED
     else:
         return _TERMINAL_RESULT_MISSING
