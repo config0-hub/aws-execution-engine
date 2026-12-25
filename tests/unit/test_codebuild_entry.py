@@ -9,6 +9,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 from tests.unit import test_worker_run as worker_run_tests
 
 stalled_aws = worker_run_tests.stalled_aws
@@ -49,6 +51,29 @@ def test_empty_trigger_id_exits_non_zero_and_writes_no_marker(stalled_aws):
 
     assert proc.returncode != 0
     assert "trigger_id must be non-empty" in proc.stderr
+    assert stalled_aws.markers == []
+
+
+def test_invalid_codebuild_payload_writes_pre_run_failure_marker(stalled_aws):
+    proc = _run_codebuild_entry(TIMEOUT_SECONDS="")
+
+    assert proc.returncode != 0
+    assert "timeout_seconds must be a positive integer, got 0" in proc.stderr
+    assert _only_marker(stalled_aws) == {
+        "trigger_id": "t-codebuild",
+        "status": "failed",
+        "steps": [],
+        "error": "pre-run failure: timeout_seconds must be a positive integer, got 0",
+    }
+
+
+@pytest.mark.parametrize("done_endpoint", ["", "not-an-s3-uri"])
+def test_invalid_codebuild_payload_without_usable_done_endpoint_writes_no_marker(stalled_aws, done_endpoint):
+    """There is nowhere to write to: the reason is in the log only, and the build still fails."""
+    proc = _run_codebuild_entry(DONE_ENDPOINT=done_endpoint)
+
+    assert proc.returncode != 0
+    assert f"done_endpoint is not a valid S3 URI: {done_endpoint!r}" in proc.stderr
     assert stalled_aws.markers == []
 
 
