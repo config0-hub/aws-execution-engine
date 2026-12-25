@@ -41,6 +41,9 @@ def validate_payload_resources(payload: SimplePayload) -> list[str]:
         )
         if code in _S3_NOT_FOUND_CODES:
             errors.append(f"S3 object not found: {payload.s3_package_uri}")
+        elif code == "403":
+            # The role cannot list the bucket, so S3 answers 403 for a missing key too.
+            errors.append(f"S3 object not found or not readable (403): {payload.s3_package_uri}")
         else:
             errors.append(f"S3 object check failed ({code}): {payload.s3_package_uri}")
 

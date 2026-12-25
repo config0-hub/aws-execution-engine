@@ -141,9 +141,20 @@ class TestValidatePayloadResourcesAccessDenied:
         errors = self._validate(service, operation, code)
 
         assert len(errors) == 1
-        assert "not found" not in errors[0]
+        assert f"not found: {resource}" not in errors[0]
         assert code in errors[0]
         assert resource in errors[0]
+
+
+def test_s3_403_reads_not_found_or_not_readable():
+    """Without list permission S3 answers 403 for a missing key too, so the text names both causes."""
+    s3 = MagicMock()
+    s3.head_object.side_effect = ClientError({"Error": {"Code": "403", "Message": "Forbidden"}}, "HeadObject")
+    with patch("aws_exe_sys.init_job.validate.boto3") as mock_boto3:
+        mock_boto3.client.return_value = s3
+        errors = validate_payload_resources(_valid_payload())
+
+    assert errors == ["S3 object not found or not readable (403): s3://test-bucket/exec/trg-001/exec.zip"]
 
 
 @mock_aws
