@@ -1,6 +1,6 @@
 """Lambda + CodeBuild entrypoint for the simplified worker."""
 
-from dataclasses import fields
+from dataclasses import asdict, fields
 import logging
 import os
 from typing import Any
@@ -79,6 +79,12 @@ def _payload_from_env() -> SimplePayload:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     payload = _payload_from_env()
-    payload.validate()
+    try:
+        payload.validate()
+    except PayloadValidationError as exc:
+        # Store the reason, as handler() does for Lambda, and still fail the
+        # build. Without a usable done_endpoint this raises and writes nothing.
+        _write_prerun_failure(asdict(payload), f"pre-run failure: {exc}")
+        raise
     status = run(payload)
     exit(0 if status == "succeeded" else 1)

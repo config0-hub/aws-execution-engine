@@ -46,12 +46,17 @@ def _only_marker(stalled_aws) -> dict:
     return marker
 
 
-def test_empty_trigger_id_exits_non_zero_and_writes_no_marker(stalled_aws):
+def test_empty_trigger_id_exits_non_zero_and_writes_failed_marker(stalled_aws):
     proc = _run_codebuild_entry(TRIGGER_ID="")
 
     assert proc.returncode != 0
     assert "trigger_id must be non-empty" in proc.stderr
-    assert stalled_aws.markers == []
+    assert _only_marker(stalled_aws) == {
+        "trigger_id": "",
+        "status": "failed",
+        "steps": [],
+        "error": "pre-run failure: trigger_id must be non-empty",
+    }
 
 
 def test_invalid_codebuild_payload_writes_pre_run_failure_marker(stalled_aws):
