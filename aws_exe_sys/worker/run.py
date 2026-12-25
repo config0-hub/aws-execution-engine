@@ -12,9 +12,11 @@ import tempfile
 import time
 import zipfile
 
+import boto3
+
 from aws_exe_sys.common.callback import post_callback
 from aws_exe_sys.common.payload import SimplePayload
-from aws_exe_sys.common.result_writer import ExecutionResult, write_result
+from aws_exe_sys.common.result_writer import ExecutionResult, parse_s3_uri, write_result
 from aws_exe_sys.common.sops import SopsKeyExpired, handle_sops
 from aws_exe_sys.common.subprocess_runner import (
     ExecutionTimedOut,
@@ -58,14 +60,10 @@ def fetch_code_s3(s3_location: str, *, deadline: float) -> str:
     started that the process would wait for at exit. Extraction checks the
     deadline between members.
     """
-    import boto3
-
     scratch_root = _scratch_root()
     scratch_root.mkdir(parents=True, exist_ok=True)
     work_dir = tempfile.mkdtemp(prefix=_WORKDIR_PREFIX, dir=scratch_root)
-    parts = s3_location.replace("s3://", "").split("/", 1)
-    bucket = parts[0]
-    key = parts[1] if len(parts) > 1 else ""
+    bucket, key = parse_s3_uri(s3_location)
 
     local_zip = os.path.join(work_dir, "code.zip")
     s3_client = boto3.client("s3", config=boto_config_until(deadline))

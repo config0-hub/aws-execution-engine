@@ -9,7 +9,7 @@ import pytest
 from aws_exe_sys.common.result_writer import (
     ExecutionResult,
     StepResult,
-    _parse_s3_uri,
+    parse_s3_uri,
     write_result,
     write_result_if_absent,
 )
@@ -34,17 +34,17 @@ def s3_client(aws_env):
 
 class TestParseS3URI:
     def test_valid_uri(self):
-        bucket, key = _parse_s3_uri("s3://my-bucket/path/to/result.json")
+        bucket, key = parse_s3_uri("s3://my-bucket/path/to/result.json")
         assert bucket == "my-bucket"
         assert key == "path/to/result.json"
 
     def test_invalid_uri_no_scheme(self):
         with pytest.raises(ValueError, match="Invalid S3 URI"):
-            _parse_s3_uri("my-bucket/key")
+            parse_s3_uri("my-bucket/key")
 
     def test_invalid_uri_no_key(self):
         with pytest.raises(ValueError, match="Invalid S3 URI"):
-            _parse_s3_uri("s3://my-bucket")
+            parse_s3_uri("s3://my-bucket")
 
 
 class TestExecutionResult:

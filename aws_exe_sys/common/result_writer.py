@@ -37,7 +37,7 @@ class ExecutionResult:
         return {k: v for k, v in d.items() if v is not None}
 
 
-def _parse_s3_uri(uri: str) -> tuple[str, str]:
+def parse_s3_uri(uri: str) -> tuple[str, str]:
     """Parse 's3://bucket/key' into (bucket, key). Raises ValueError on bad input."""
     m = _S3_URI_RE.match(uri)
     if not m:
@@ -65,7 +65,7 @@ def write_result(
     Returns:
         The S3 key that was written.
     """
-    bucket, key = _parse_s3_uri(done_endpoint)
+    bucket, key = parse_s3_uri(done_endpoint)
     if s3_client is None:
         s3_client = boto3.client("s3")
     # No ContentType: openci-tf refuses a worker-written marker that names one.
@@ -75,7 +75,7 @@ def write_result(
 
 def write_result_if_absent(done_endpoint: str, result: ExecutionResult) -> bool:
     """Create the marker only when none exists. True = created, False = one was there."""
-    bucket, key = _parse_s3_uri(done_endpoint)
+    bucket, key = parse_s3_uri(done_endpoint)
     s3_client = boto3.client("s3")
     try:
         s3_client.put_object(
