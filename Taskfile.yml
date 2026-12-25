@@ -40,7 +40,7 @@ tasks:
     desc: Create/update the tenant ECR repository (infra/01-ecr).
     cmds:
       - tofu -chdir=infra/01-ecr init
-      - tofu -chdir=infra/01-ecr apply -auto-approve ${AWS_REGION:+-var "aws_region=$AWS_REGION"}
+      - tofu -chdir=infra/01-ecr apply -auto-approve
 
   ecr:mirror:
     desc: >-
