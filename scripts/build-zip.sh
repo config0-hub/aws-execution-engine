@@ -82,8 +82,9 @@ echo "=== Copy ci-lib into container ==="
 lambda_zip_copy_ci_lib "$CI_LIB" "$CONTAINER"
 
 echo "=== Install Python deps inside container ==="
+docker cp "$SVC_DIR/requirements.txt" "$CONTAINER:/tmp/requirements.txt"
 lambda_zip_install_in_container "$CONTAINER" /build/python \
-    'boto3>=1.34.0'
+    -r /tmp/requirements.txt
 
 echo "=== Include monorepo SHA provenance ==="
 # .monorepo-sha is written by sync-forgejo.sh commit_and_push() before the
