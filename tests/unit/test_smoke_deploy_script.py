@@ -50,6 +50,13 @@ echo "stub aws: unexpected call: $*" >&2
 exit 99
 """
 
+# A healthy engine without its CodeBuild project. AWS answers that call with
+# success and lists the name under ``projectsNotFound``.
+_MISSING_PROJECT_AWS = _STUB_AWS.replace(
+    r"""{\"projects\": [{\"name\": \"$2\"}], \"projectsNotFound\": []}""",
+    r"""{\"projects\": [], \"projectsNotFound\": [\"$2\"]}""",
+)
+
 # Answers every call as the AWS CLI does when the session token has expired.
 _EXPIRED_TOKEN_AWS = r"""#!/usr/bin/env bash
 printf '\nAn error occurred (ExpiredToken) when calling the %s operation: The security token is expired\n' "$2" >&2
@@ -114,3 +121,13 @@ def test_expired_token_error_is_printed(tmp_path):
     # Read stdout only: the script's nested sts call already prints its error to stderr.
     assert proc.stdout.count("(ExpiredToken)") == 7, proc.stdout
     assert proc.stdout.rstrip().endswith("Results: 0 passed, 7 failed"), proc.stdout
+
+
+def test_missing_codebuild_project_fails(tmp_path):
+    proc = _run(tmp_path, stub_aws=_MISSING_PROJECT_AWS)
+
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert f"FAIL: CodeBuild project {PREFIX}-worker not found" in proc.stdout.splitlines()
+    assert proc.stdout.count("PASS: ") == 6, proc.stdout
+    assert proc.stdout.count("FAIL: ") == 1, proc.stdout
+    assert proc.stdout.rstrip().endswith("Results: 6 passed, 1 failed"), proc.stdout
