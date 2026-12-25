@@ -40,9 +40,13 @@ for BUCKET in "$INTERNAL_BUCKET" "$DONE_BUCKET"; do
 	fi
 done
 
-if ! out="$(aws codebuild batch-get-projects --names "${PREFIX}-worker" --region "$AWS_REGION" 2>&1)"; then
-	fail "CodeBuild project ${PREFIX}-worker not found: $out"
-elif grep -q "${PREFIX}-worker" <<<"$out"; then
+# A missing project is not an error: AWS exits 0 and lists its name under projectsNotFound.
+# stderr has its own file, so that a CLI warning does not end up in the JSON.
+errfile="$(mktemp)"
+trap 'rm -f "$errfile"' EXIT
+if ! out="$(aws codebuild batch-get-projects --names "${PREFIX}-worker" --region "$AWS_REGION" --output json 2>"$errfile")"; then
+	fail "CodeBuild project ${PREFIX}-worker not found: $(<"$errfile")"
+elif python3 -c 'import json, sys; sys.exit(sys.argv[1] not in [p["name"] for p in json.load(sys.stdin)["projects"]])' "${PREFIX}-worker" <<<"$out"; then
 	pass "CodeBuild project ${PREFIX}-worker exists"
 else
 	fail "CodeBuild project ${PREFIX}-worker not found"
