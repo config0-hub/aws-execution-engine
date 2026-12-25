@@ -11,21 +11,6 @@ from aws_exe_sys.worker.run import run
 
 logger = logging.getLogger(__name__)
 
-_PAYLOAD_FIELDS = [
-    "trigger_id",
-    "s3_package_uri",
-    "sops_type",
-    "sops_path",
-    "commands_b64",
-    "done_endpoint",
-    "execution_target",
-    "timeout_seconds",
-    "callback_url",
-    "callback_token",
-    "execution_mode",
-    "compute_type",
-]
-
 
 def _write_prerun_failure(payload_dict: dict[str, Any], error_msg: str) -> None:
     """Write a ``failed`` ExecutionResult for a failure that happened BEFORE run().
