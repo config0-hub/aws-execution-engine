@@ -985,6 +985,17 @@ def test_unexpected_error_names_its_type(mock_fetch, mock_write):
     assert mock_write.call_args.args[1].error == "'Body' (KeyError)"
 
 
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_error_without_text_stores_the_type(mock_fetch, mock_write):
+    mock_fetch.side_effect = RuntimeError()
+
+    status = run(SimplePayload.from_dict(_handler_event()))
+
+    assert status == "failed"
+    assert mock_write.call_args.args[1].error == "RuntimeError"
+
+
 @pytest.mark.parametrize(
     ("raised", "stored_error"),
     [
