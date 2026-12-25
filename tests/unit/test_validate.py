@@ -137,6 +137,14 @@ class TestValidatePayloadResourcesAccessDenied:
         assert resource in messages[0]
         assert f"code={code}" in messages[0]
 
+    def test_access_denied_is_not_reported_as_not_found(self, service, operation, code, resource):
+        errors = self._validate(service, operation, code)
+
+        assert len(errors) == 1
+        assert "not found" not in errors[0]
+        assert code in errors[0]
+        assert resource in errors[0]
+
 
 @mock_aws
 class TestValidatePayloadResourcesSSMSkipped:
