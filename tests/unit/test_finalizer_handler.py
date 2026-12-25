@@ -91,6 +91,43 @@ def test_terminal_context_has_stable_classification(s3_client, terminal_context,
     assert _read_result(s3_client)["error"].startswith(f"{classification}:")
 
 
+def _build_record_context(build_status: str) -> dict:
+    """What the Catch passes for a failed build: the Cause is the whole build record.
+
+    Its field and variable names hold TIMEOUT for every build. All values are invented.
+    """
+    record = {
+        "Build": {
+            "Id": "example-worker:00000000-0000-0000-0000-000000000000",
+            "BuildStatus": build_status,
+            "TimeoutInMinutes": 13,
+            "QueuedTimeoutInMinutes": 5,
+            "Environment": {
+                "EnvironmentVariables": [{"Name": "TIMEOUT_SECONDS", "Type": "PLAINTEXT", "Value": "600"}],
+            },
+        },
+        "SdkHttpMetadata": {"HttpStatusCode": 200},
+        "SdkResponseMetadata": {"RequestId": "example-request"},
+    }
+    return {"Error": "States.TaskFailed", "Cause": json.dumps(record)}
+
+
+@pytest.mark.parametrize(
+    ("build_status", "classification"),
+    [
+        ("FAILED", "codebuild_failed_without_result"),
+        ("FAULT", "codebuild_failed_without_result"),
+        ("STOPPED", "codebuild_stopped_without_result"),
+        ("TIMED_OUT", "codebuild_timed_out_without_result"),
+    ],
+)
+def test_real_build_record_is_classified_by_build_status(s3_client, build_status, classification):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
+        finalizer_handler.handler(_event(_build_record_context(build_status)))
+
+    assert _read_result(s3_client)["error"].startswith(f"{classification}:")
+
+
 @pytest.mark.parametrize(
     "event",
     [
