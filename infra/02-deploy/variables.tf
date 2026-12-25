@@ -44,7 +44,7 @@ variable "engine_zip_s3_key" {
 }
 
 variable "engine_image_uri" {
-  description = "Full ECR image URI (repo URL + tag, e.g. '<ecr repo url>:latest') run by the three engine Lambdas as container images."
+  description = "Full ECR image URI (repo URL + tag, e.g. '<ecr repo url>:latest') run by the three engine Lambdas as container images and by the CodeBuild project."
   type        = string
 }
 
@@ -54,7 +54,7 @@ variable "sops_age_layer_s3_key" {
 }
 
 variable "engine_ecr_repository_name" {
-  description = "Name of the tenant ECR repository holding the engine image (created by infra/01-ecr). CodeBuild runs its :latest tag."
+  description = "Name of the tenant ECR repository holding the engine image (created by infra/01-ecr). CodeBuild may pull from this repository only, so engine_image_uri must name an image in it."
   type        = string
   default     = "aws-execution-engine"
 }
