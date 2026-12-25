@@ -1,5 +1,6 @@
 """Lambda + CodeBuild entrypoint for the simplified worker."""
 
+from dataclasses import fields
 import logging
 import os
 from typing import Any
@@ -10,6 +11,9 @@ from aws_exe_sys.common.result_writer import ExecutionResult, write_result
 from aws_exe_sys.worker.run import run
 
 logger = logging.getLogger(__name__)
+
+# Dispatch-only fields (CONTRACT.md v5.1, v5.2): no in-container code reads them.
+_DISPATCH_ONLY_FIELDS = frozenset({"execution_mode", "compute_type"})
 
 
 def _write_prerun_failure(payload_dict: dict[str, Any], error_msg: str) -> None:
@@ -61,20 +65,20 @@ def handler(event: dict[str, Any], context: Any = None) -> dict:
             _write_prerun_failure(payload_dict, error_msg or "pre-run failure: unknown error")
 
 
+def _payload_from_env() -> SimplePayload:
+    """Build the payload of a CodeBuild run from its environment variables."""
+    return SimplePayload.from_dict(
+        {
+            f.name: os.environ.get(f.name.upper(), "")
+            for f in fields(SimplePayload)
+            if f.name not in _DISPATCH_ONLY_FIELDS
+        }
+    )
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    payload = SimplePayload(
-        trigger_id=os.environ.get("TRIGGER_ID", ""),
-        s3_package_uri=os.environ.get("S3_PACKAGE_URI", ""),
-        sops_type=os.environ.get("SOPS_TYPE") or None,
-        sops_path=os.environ.get("SOPS_PATH") or None,
-        commands_b64=os.environ.get("COMMANDS_B64", ""),
-        done_endpoint=os.environ.get("DONE_ENDPOINT", ""),
-        execution_target=os.environ.get("EXECUTION_TARGET", ""),
-        timeout_seconds=SimplePayload._coerce_int(os.environ.get("TIMEOUT_SECONDS")),
-        callback_url=os.environ.get("CALLBACK_URL") or None,
-        callback_token=os.environ.get("CALLBACK_TOKEN") or None,
-    )
+    payload = _payload_from_env()
     payload.validate()
     status = run(payload)
     exit(0 if status == "succeeded" else 1)
