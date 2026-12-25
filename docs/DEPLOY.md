@@ -4,11 +4,21 @@ The repo includes Terraform in `infra/` for deploying the generic engine API.
 
 ## Directory layout
 
-- `infra/00-bootstrap`: S3 state backend bucket.
+- `infra/00-bootstrap`: S3 bucket for remote state. Optional; no step below uses it.
 - `infra/01-ecr`: tenant ECR repository that mirrors the published `ghcr.io/config0-hub/aws-execution-engine` image.
 - `infra/02-deploy`: Lambda, API Gateway, S3, IAM, CodeBuild, and Step Functions resources.
 
 ## Minimal local flow
+
+Set `AWS_REGION` first. `task ecr:apply` passes it to `tofu` and stops without it, so
+`TF_VAR_aws_region` alone is no longer enough. `task ecr:mirror` and step 4 read it too:
+
+```bash
+export AWS_REGION="<region>"
+```
+
+These steps keep the state in local files, one in each `infra/` folder you apply. If you want remote
+state, `infra/00-bootstrap` creates a bucket for it, and you add the `backend "s3"` block yourself.
 
 1. Build the public release artifacts and upload them to S3:
 
@@ -48,8 +58,8 @@ sops_age_layer_s3_key = "sops-age-layer.zip"
 additional_package_bucket_arns = ["arn:aws:s3:::my-package-bucket"]
 additional_result_bucket_arns  = ["arn:aws:s3:::my-result-bucket"]
 EOF
-terraform init
-terraform apply
+tofu init
+tofu apply
 ```
 
 By default, deployed roles read packages from `<project_prefix>-internal` and write results to
@@ -59,8 +69,6 @@ By default, deployed roles read packages from `<project_prefix>-internal` and wr
 `maximum_retry_attempts = 0`: the Lambda service never re-invokes a dead engine Lambda. A Lambda
 that dies anyway is reported to the `<project_prefix>-lambda-failures` SQS queue, for people to
 see; the caller fails its own order when no result marker arrives.
-
-Create the tenant ECR repo (`task ecr:apply`) and mirror the published image into it (`task ecr:mirror`) before a CodeBuild execution target that consumes the image from this account.
 
 ## CodeBuild orchestration
 

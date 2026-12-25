@@ -2,7 +2,7 @@ version: "3"
 
 # Component Taskfile for the aws-execution-engine repo. Mirrors what the
 # Woodpecker pipeline runs: build the Dockerfile.test image (which lints with
-# ruff and copies the contract-drift inputs) and run the unit suite.
+# ruff) and run the unit suite.
 
 tasks:
   test:
@@ -40,7 +40,7 @@ tasks:
     desc: Create/update the tenant ECR repository (infra/01-ecr).
     cmds:
       - tofu -chdir=infra/01-ecr init
-      - tofu -chdir=infra/01-ecr apply -auto-approve
+      - tofu -chdir=infra/01-ecr apply -auto-approve -var "aws_region=${AWS_REGION:?required}"
 
   ecr:mirror:
     desc: >-
