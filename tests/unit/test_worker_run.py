@@ -4,6 +4,7 @@ import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import stat
@@ -1009,3 +1010,50 @@ def test_matched_error_prefixes_are_unchanged(mock_fetch, mock_sops, mock_write,
 
     assert status == "failed"
     assert mock_write.call_args.args[1].error == stored_error
+
+
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_failed_step_is_logged_without_command_or_output(mock_fetch, mock_write, tmp_path, caplog):
+    """The log names the failed step, its exit code and the result's address. The command
+    and its output can hold secrets, so they stay in the result."""
+    mock_fetch.return_value = str(tmp_path)
+    caplog.set_level(logging.INFO, logger="aws_exe_sys.worker.run")
+    commands_b64 = _encode_commands(["echo ok", "echo marker-word; exit 7"])
+
+    run(SimplePayload.from_dict(_handler_event(commands_b64=commands_b64, timeout_seconds=60)))
+
+    assert "marker-word" in mock_write.call_args.args[1].steps[1].output
+    assert "marker-word" not in caplog.text
+    first, second, finished = caplog.records
+    assert first.levelname == "INFO"
+    assert first.getMessage().startswith(
+        "Step finished: trigger_id=t-stalled step=step-0 status=succeeded exit_code=0 duration="
+    )
+    assert second.levelname == "WARNING"
+    assert second.getMessage().startswith(
+        "Step finished: trigger_id=t-stalled step=step-1 status=failed exit_code=7 duration="
+    )
+    assert finished.levelname == "WARNING"
+    assert finished.getMessage().startswith("Worker finished: trigger_id=t-stalled status=failed elapsed=")
+    assert finished.getMessage().endswith(f" result={DONE_ENDPOINT}")
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [
+        ExecutionTimedOut("deadline passed while fetching the package", []),
+        SopsKeyExpired("SOPS key at SSM path '/sops/key' is missing or expired"),
+        KeyError("Body"),
+    ],
+)
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_every_worker_error_line_has_trigger_id(mock_fetch, _mock_write, raised, caplog):
+    mock_fetch.side_effect = raised
+
+    run(SimplePayload.from_dict(_handler_event()))
+
+    assert "ERROR" in [record.levelname for record in caplog.records]
+    for record in caplog.records:
+        assert "trigger_id=t-stalled" in record.getMessage()
