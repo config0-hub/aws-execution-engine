@@ -31,7 +31,7 @@ variable "kms_key_arn" {
   type        = string
 }
 
-# --- Deploy artifact pointers (produced by scripts/build-zip.sh, uploaded by deploy pipeline) ---
+# --- Deploy artifact pointers (produced by scripts/build-release-zip.sh, or by scripts/build-zip.sh in the private release system) ---
 
 variable "engine_zip_s3_bucket" {
   description = "S3 bucket holding the engine deploy artifacts (engine.zip and sops-age-layer.zip)."
@@ -39,7 +39,7 @@ variable "engine_zip_s3_bucket" {
 }
 
 variable "engine_zip_s3_key" {
-  description = "S3 key for engine.zip (aws_exe_sys/ source + pip deps). Serves direct mode only (the direct-mode buildspec pulls it); the Lambdas and CodeBuild default mode run the engine ECR image."
+  description = "S3 key for engine.zip (aws_exe_sys/ source + pip deps + sops, age and age-keygen in bin/). Serves direct mode only (the direct-mode buildspec pulls it); the Lambdas and CodeBuild default mode run the engine ECR image."
   type        = string
 }
 
@@ -49,7 +49,7 @@ variable "engine_image_uri" {
 }
 
 variable "sops_age_layer_s3_key" {
-  description = "S3 key for sops-age-layer.zip. Attached to worker Lambda only."
+  description = "S3 key for sops-age-layer.zip. Published as a Lambda layer that no Lambda uses: the engine image has sops and age."
   type        = string
 }
 

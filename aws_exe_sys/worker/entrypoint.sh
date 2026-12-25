@@ -1,5 +1,5 @@
 #!/bin/bash
-# CodeBuild entrypoint - reads 10 SimplePayload fields from env vars and runs the worker.
+# CodeBuild entrypoint - reads the SimplePayload fields from env vars and runs the worker.
 # ENGINE_TASK_ROOT is set by the CodeBuild buildspec to wherever engine.zip was unzipped.
 set -euo pipefail
 TASK_ROOT="$ENGINE_TASK_ROOT"

@@ -1,6 +1,6 @@
 """Lambda entrypoint for init_job — thin validation + dispatch layer.
 
-Receives a SimplePayload (7 fields), validates it, checks that the
+Receives a SimplePayload, validates it, checks that the
 referenced AWS resources exist, and dispatches to the appropriate
 execution target (Lambda or CodeBuild).
 """

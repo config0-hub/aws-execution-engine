@@ -6,10 +6,10 @@
 # Produces (in dist/):
 #   engine.zip         — aws_exe_sys/ source + pip-installed runtime deps +
 #                        bin/{sops,age,age-keygen}.
-#                        Used by init_job + worker Lambdas and extracted by
-#                        CodeBuild for the >15min worker path.
-#   tofu-layer.zip     — bin/tofu               (worker Lambda only)
-#   sops-age-layer.zip — bin/{sops,age,age-keygen} (worker Lambda only)
+#                        Used by direct-mode CodeBuild only: the Lambdas and
+#                        engine-image CodeBuild run the engine image.
+#   tofu-layer.zip     — bin/tofu               (no Lambda uses it)
+#   sops-age-layer.zip — bin/{sops,age,age-keygen} (no Lambda uses it)
 #
 # Lambda Layer extracts to /opt; Lambda PATH includes /opt/bin, so bin/<tool>
 # in the zip resolves to /opt/bin/<tool> at runtime.

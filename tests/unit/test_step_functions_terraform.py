@@ -251,7 +251,7 @@ def test_both_tasks_carry_the_identical_shared_twelve_entry_list():
     direct_task = _task_block(source, "RunCodeBuildDirect")
 
     # Both Task states reference the SAME shared local, so the 12-entry base
-    # list is identical by construction; the direct Task only APPENDS its four
+    # list is identical by construction; the direct Task only APPENDS its two
     # static entries via concat.
     assert "EnvironmentVariablesOverride = local.codebuild_env_overrides" in default_task
     assert "EnvironmentVariablesOverride = concat(local.codebuild_env_overrides, [" in direct_task

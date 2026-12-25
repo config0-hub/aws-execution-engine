@@ -19,8 +19,8 @@ provider "aws" {
 resource "aws_ecr_repository" "this" {
   name = "aws-execution-engine"
 
-  # Allow destroy even when the repo holds images (a plain destroy of a
-  # non-empty repo fails with RepositoryNotEmptyException). Required by the
-  # one-time `task ecr:recover-destroy` recovery flow.
+  # Lets `tofu -chdir=infra/01-ecr destroy` delete the repo while it holds
+  # images. Without it, destroy of a non-empty repo fails with
+  # RepositoryNotEmptyException.
   force_delete = true
 }

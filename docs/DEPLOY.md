@@ -93,10 +93,11 @@ For a safe rollout, first deploy and directly test the finalizer and state machi
 environment/role and publish the dispatcher switch. For rollback, restore direct CodeBuild dispatch and its
 scoped `codebuild:StartBuild` permission; do not alter existing terminal markers.
 
-If you do not use the Terraform deployment, you must provision the state machine/finalizer and set the two
+If you do not use the Terraform deployment, you must provision the state machine/finalizer and set the
 dispatch environment variables yourself:
 
 - `AWS_EXE_SYS_WORKER_LAMBDA`
 - `AWS_EXE_SYS_CODEBUILD_STATE_MACHINE_ARN`
+- `AWS_EXE_SYS_CODEBUILD_COMPUTE_TYPE`, which `init_job` reads when a `codebuild` payload has no `compute_type`
 
 See `infra/` for full module details.
