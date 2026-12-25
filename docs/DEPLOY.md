@@ -10,8 +10,9 @@ The repo includes Terraform in `infra/` for deploying the generic engine API.
 
 ## Minimal local flow
 
-Set `AWS_REGION` first. `task ecr:apply` passes it to `tofu` and stops without it, so
-`TF_VAR_aws_region` alone is no longer enough. `task ecr:mirror` and step 4 read it too:
+Set `AWS_REGION` first. `task ecr:mirror` stops without it, and step 4 reads it. `task ecr:apply` passes
+it to `tofu` when it is set. When it is not, `tofu` takes the region from `TF_VAR_aws_region` or
+`infra/01-ecr/terraform.tfvars`, or asks for it:
 
 ```bash
 export AWS_REGION="<region>"
