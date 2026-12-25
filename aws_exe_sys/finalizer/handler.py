@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from aws_exe_sys.common.result_writer import ExecutionResult, write_result_if_absent
+
+logger = logging.getLogger(__name__)
 
 _SUCCEEDED = "codebuild_succeeded_without_result"
 _FAILED = "codebuild_failed_without_result"
@@ -76,8 +79,7 @@ def _classify_terminal_context(terminal_context: dict[str, Any]) -> str:
         return _TERMINAL_RESULT_MISSING
 
 
-def _fallback_error(terminal_context: dict[str, Any]) -> str:
-    classification = _classify_terminal_context(terminal_context)
+def _fallback_error(classification: str, terminal_context: dict[str, Any]) -> str:
     context_json = json.dumps(terminal_context, sort_keys=True, separators=(",", ":"))
     return f"{classification}: terminal_context={context_json}"
 
@@ -89,14 +91,23 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, str]:
     trigger_id = _require_non_empty_string(event, "trigger_id")
     done_endpoint = _require_non_empty_string(event, "done_endpoint")
     terminal_context = _require_terminal_context(event)
+    classification = _classify_terminal_context(terminal_context)
 
     result = ExecutionResult(
         trigger_id=trigger_id,
         status="failed",
         steps=[],
-        error=_fallback_error(terminal_context),
+        error=_fallback_error(classification, terminal_context),
     )
 
+    # Never log terminal_context: it holds the build's environment.
     if write_result_if_absent(done_endpoint, result):
+        logger.error(
+            "Fallback result written: trigger_id=%s classification=%s result=%s",
+            trigger_id,
+            classification,
+            done_endpoint,
+        )
         return {"status": "created", "trigger_id": trigger_id}
+    logger.info("Worker result preserved: trigger_id=%s", trigger_id)
     return {"status": "preserved", "trigger_id": trigger_id}
