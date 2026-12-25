@@ -118,6 +118,15 @@ lambda_zip_copy_from_container "$CONTAINER" /build/engine.zip "$LAMBDA_ZIP_PATH"
 
 echo "=== Verify engine.zip ==="
 lambda_zip_verify_archive "$LAMBDA_ZIP_PATH" 52428800 1048576
+python3 - "$LAMBDA_ZIP_PATH" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    missing = {"bin/sops", "bin/age", "bin/age-keygen"}.difference(archive.namelist())
+if missing:
+    raise SystemExit(f"ERROR: engine.zip is missing: {sorted(missing)}")
+PY
 
 # ── tofu-layer.zip ─────────────────────────────────────────────────────────────
 # curl + host-side zip: no Docker volume mounts, safe with any DOCKER_HOST.

@@ -94,6 +94,9 @@ required_engine = {
     "aws_exe_sys/init_job/handler.py",
     "aws_exe_sys/worker/handler.py",
     "boto3/__init__.py",
+    "bin/sops",
+    "bin/age",
+    "bin/age-keygen",
 }
 required_layer = {"bin/sops", "bin/age", "bin/age-keygen"}
 
