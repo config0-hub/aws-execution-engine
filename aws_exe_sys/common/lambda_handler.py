@@ -4,6 +4,15 @@ import json
 from typing import Any
 
 
+class MethodNotAllowed(ValueError):
+    """Raised when an API Gateway request uses a method other than POST."""
+
+
+def is_apigw_event(event: dict[str, Any]) -> bool:
+    """Tell whether the event came through API Gateway, format 1.0 or 2.0."""
+    return "httpMethod" in event or ("requestContext" in event and "http" in event.get("requestContext", {}))
+
+
 def normalize_event(event: dict[str, Any]) -> dict[str, Any]:
     """Extract the job payload from any supported invocation source."""
     # SNS: unwrap first record's Message
@@ -19,7 +28,7 @@ def normalize_event(event: dict[str, Any]) -> dict[str, Any]:
     if "requestContext" in event and "http" in event.get("requestContext", {}):
         method = event["requestContext"]["http"].get("method", "")
         if method != "POST":
-            return {"_apigw_error": f"Method {method} not allowed"}
+            raise MethodNotAllowed(f"Method {method} not allowed")
         body = event.get("body", "")
         if isinstance(body, str):
             return json.loads(body) if body else {}
@@ -28,7 +37,7 @@ def normalize_event(event: dict[str, Any]) -> dict[str, Any]:
     # API Gateway format 1.0: httpMethod
     if "httpMethod" in event:
         if event["httpMethod"] != "POST":
-            return {"_apigw_error": f"Method {event['httpMethod']} not allowed"}
+            raise MethodNotAllowed(f"Method {event['httpMethod']} not allowed")
         body = event.get("body", "")
         if isinstance(body, str):
             return json.loads(body) if body else {}

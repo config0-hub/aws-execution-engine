@@ -2,7 +2,9 @@
 
 import json
 
-from aws_exe_sys.common.lambda_handler import apigw_response, normalize_event
+import pytest
+
+from aws_exe_sys.common.lambda_handler import MethodNotAllowed, apigw_response, normalize_event
 
 # ── normalize_event ─────────────────────────────────────────────────
 
@@ -29,9 +31,8 @@ class TestNormalizeEvent:
 
     def test_apigw_v1_get_rejected(self):
         event = {"httpMethod": "GET", "body": "{}"}
-        result = normalize_event(event)
-        assert "_apigw_error" in result
-        assert "GET" in result["_apigw_error"]
+        with pytest.raises(MethodNotAllowed, match="GET"):
+            normalize_event(event)
 
     def test_apigw_v1_dict_body(self):
         payload = {"job_parameters_b64": "abc"}
@@ -55,8 +56,8 @@ class TestNormalizeEvent:
             "requestContext": {"http": {"method": "GET"}},
             "body": "{}",
         }
-        result = normalize_event(event)
-        assert "_apigw_error" in result
+        with pytest.raises(MethodNotAllowed, match="GET"):
+            normalize_event(event)
 
     def test_apigw_v2_empty_body(self):
         event = {
