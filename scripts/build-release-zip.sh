@@ -51,7 +51,9 @@ curl -fsSL "https://dl.filippo.io/age/v${AGE_VERSION}?for=linux/amd64" |
 	tar xz --strip-components=1 -C "$LAYER_DIR/bin" age/age age/age-keygen
 chmod 0755 "$LAYER_DIR/bin/sops" "$LAYER_DIR/bin/age" "$LAYER_DIR/bin/age-keygen"
 
-SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" python3 - "$ENGINE_DIR" "$DIST_DIR/engine.zip" <<'PY'
+# write_zip <source_dir> <zip_path>
+write_zip() {
+	SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" python3 - "$1" "$2" <<'PY'
 import os
 from pathlib import Path
 import shutil
@@ -74,30 +76,10 @@ with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as ar
         with path.open("rb") as source, archive.open(info, "w") as destination:
             shutil.copyfileobj(source, destination)
 PY
+}
 
-SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" python3 - "$LAYER_DIR" "$DIST_DIR/sops-age-layer.zip" <<'PY'
-import os
-from pathlib import Path
-import shutil
-import stat
-import sys
-import time
-import zipfile
-
-source_dir = Path(sys.argv[1])
-zip_path = Path(sys.argv[2])
-epoch = max(int(os.environ["SOURCE_DATE_EPOCH"]), 315532800)
-fixed_time = time.gmtime(epoch)[:6]
-
-with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
-    for path in sorted(p for p in source_dir.rglob("*") if p.is_file()):
-        info = zipfile.ZipInfo(path.relative_to(source_dir).as_posix(), fixed_time)
-        info.compress_type = zipfile.ZIP_DEFLATED
-        info.create_system = 3
-        info.external_attr = (stat.S_IMODE(path.stat().st_mode) & 0o7777) << 16
-        with path.open("rb") as source, archive.open(info, "w") as destination:
-            shutil.copyfileobj(source, destination)
-PY
+write_zip "$ENGINE_DIR" "$DIST_DIR/engine.zip"
+write_zip "$LAYER_DIR" "$DIST_DIR/sops-age-layer.zip"
 
 python3 - "$DIST_DIR/engine.zip" "$DIST_DIR/sops-age-layer.zip" <<'PY'
 from pathlib import Path
