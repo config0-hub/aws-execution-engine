@@ -182,7 +182,7 @@ class TestScratchCleanup:
         mock_write.assert_called_once()
         result_arg = mock_write.call_args.args[1]
         assert result_arg.status == "failed"
-        assert result_arg.error == "cleanup denied (OSError)"
+        assert result_arg.error == "cleanup denied"
 
 
 class TestRunHappyPath:
@@ -975,14 +975,14 @@ class TestRunNoEnvironMutation:
 
 @patch("aws_exe_sys.worker.run.write_result")
 @patch("aws_exe_sys.worker.run.fetch_code_s3")
-def test_unexpected_error_names_its_type(mock_fetch, mock_write):
-    """The reason comes first, because openci-tf cuts a long error text at its end."""
+def test_unexpected_error_with_text_is_stored_unchanged(mock_fetch, mock_write):
+    """Nothing is added, because openci-tf refuses an error longer than 2,000 characters."""
     mock_fetch.side_effect = KeyError("Body")
 
     status = run(SimplePayload.from_dict(_handler_event()))
 
     assert status == "failed"
-    assert mock_write.call_args.args[1].error == "'Body' (KeyError)"
+    assert mock_write.call_args.args[1].error == "'Body'"
 
 
 @patch("aws_exe_sys.worker.run.write_result")
