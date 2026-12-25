@@ -3,6 +3,8 @@ name: image
 on:
   push:
     branches: [main]
+  # A manual run always builds. It is the only way to pick up a new base image
+  # when no image input changed.
   workflow_dispatch: {}
 
 permissions:
@@ -23,6 +25,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Unit and integration tests (Dockerfile.test, mirrors Taskfile `task test` and `task test:integration`)
         run: |
@@ -39,14 +43,46 @@ jobs:
 
       - name: Set image tag
         id: tag
-        run: echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      # When no image input changed since the last push, give the previous commit's
+      # image the new tag and `latest` instead of building it again. Copying the
+      # manifest bytes keeps the digest. infra/02-deploy is not in the image, but a
+      # change there must still move `latest`: the Config0 bundle stops on that.
+      # No previous commit or no previous tag: build as usual.
+      - name: Reuse the previous image
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ steps.tag.outputs.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git diff --quiet "$BEFORE" HEAD -- aws_exe_sys requirements.txt docker/Dockerfile .github/workflows/image.yml infra/02-deploy || exit 0
+          prev="$(git rev-parse --short=7 "$BEFORE")"
+          repo=config0-hub/aws-execution-engine
+          token="$(curl -fsS -u "$GITHUB_ACTOR:$GH_TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull,push" | jq -r .token)"
+          code="$(curl -sS -o manifest.json -D headers.txt -w '%{http_code}' -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' \
+            "https://ghcr.io/v2/$repo/manifests/$prev")"
+          [ "$code" != 404 ] || exit 0
+          [ "$code" = 200 ] || { echo "GHCR answered $code for $prev" >&2; exit 1; }
+          type="$(awk -F': ' 'tolower($1)=="content-type"{print $2}' headers.txt | tr -d '\r')"
+          for tag in "$SHA" latest; do
+            curl -fsS -X PUT -H "Authorization: Bearer $token" -H "Content-Type: $type" \
+              --data-binary @manifest.json "https://ghcr.io/v2/$repo/manifests/$tag"
+          done
+          echo "reused=true" >> "$GITHUB_OUTPUT"
 
       # Lambda accepts only a single image manifest; buildx attestations make the
       # pushed tag an image index with an attestation child, which Lambda rejects.
       - name: Build image
+        if: steps.reuse.outputs.reused != 'true'
         run: docker build --provenance=false --sbom=false --platform linux/amd64 -f docker/Dockerfile -t "$IMAGE:${{ steps.tag.outputs.sha }}" .
 
       - name: Image smoke test
+        if: steps.reuse.outputs.reused != 'true'
         run: |
           docker run --rm "$IMAGE:${{ steps.tag.outputs.sha }}" bash -c '
             set -euo pipefail
@@ -60,10 +96,11 @@ jobs:
           '
 
       - name: Push short-SHA tag
+        if: steps.reuse.outputs.reused != 'true'
         run: docker push "$IMAGE:${{ steps.tag.outputs.sha }}"
 
       - name: Tag and push latest
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.reuse.outputs.reused != 'true'
         run: |
           docker tag "$IMAGE:${{ steps.tag.outputs.sha }}" "$IMAGE:latest"
           docker push "$IMAGE:latest"
