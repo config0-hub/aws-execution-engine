@@ -1,4 +1,4 @@
-"""Unit tests for aws_exe_sys/common/subprocess_runner.py."""
+"""Unit tests for aws_exe_sys/worker/subprocess_runner.py."""
 
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import time
 from botocore.exceptions import ConnectTimeoutError, ReadTimeoutError
 import pytest
 
-from aws_exe_sys.common.subprocess_runner import (
+from aws_exe_sys.worker.subprocess_runner import (
     ExecutionTimedOut,
     boto_config_until,
     run_commands,
