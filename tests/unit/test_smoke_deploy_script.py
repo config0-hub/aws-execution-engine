@@ -87,6 +87,15 @@ def _run(
     return subprocess.run(["bash", str(SMOKE_SCRIPT)], env=env, capture_output=True, text=True, timeout=30)
 
 
+def test_bucket_prefix_only_changes_the_two_bucket_checks(tmp_path, monkeypatch):
+    monkeypatch.setenv("BUCKET_PREFIX", "unique")
+    proc = _run(tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "S3 bucket unique-internal" in proc.stdout
+    assert "S3 bucket unique-done" in proc.stdout
+    assert f"Lambda {PREFIX}-worker" in proc.stdout
+
+
 def test_healthy_engine_runs_every_check_and_exits_zero(tmp_path):
     proc = _run(tmp_path)
 

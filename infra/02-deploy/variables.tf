@@ -8,6 +8,18 @@ variable "project_prefix" {
   }
 }
 
+variable "bucket_prefix" {
+  description = "Optional prefix for the internal and done S3 buckets. Defaults to project_prefix."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = length(var.bucket_prefix) <= 54
+    error_message = "bucket_prefix must leave room for -internal within the 63 character S3 limit."
+  }
+}
+
 variable "lambda_memory" {
   description = "Default Lambda memory in MB (0 = use per-function defaults)"
   type        = number

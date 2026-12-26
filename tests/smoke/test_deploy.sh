@@ -20,8 +20,8 @@ for var in PREFIX AWS_REGION; do
 	fi
 done
 
-INTERNAL_BUCKET="${PREFIX}-internal"
-DONE_BUCKET="${PREFIX}-done"
+INTERNAL_BUCKET="${BUCKET_PREFIX:-$PREFIX}-internal"
+DONE_BUCKET="${BUCKET_PREFIX:-$PREFIX}-done"
 
 for SUFFIX in init-job worker finalizer; do
 	FUNC="${PREFIX}-${SUFFIX}"

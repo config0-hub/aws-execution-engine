@@ -64,7 +64,11 @@ tofu apply
 ```
 
 By default, deployed roles read packages from `<project_prefix>-internal` and write results to
-`<project_prefix>-done`. Configure the additional bucket ARN lists when payloads use other buckets.
+`<project_prefix>-done`. To give a new install globally unique bucket names, set
+`bucket_prefix` in `infra/02-deploy/terraform.tfvars` (up to 54 characters). Only these two
+names change. Keep the same value on updates to avoid replacing buckets. Set
+`BUCKET_PREFIX` to that value when running `tests/smoke/test_deploy.sh`.
+Configure the additional bucket ARN lists when payloads use other buckets.
 
 `init_job`, `worker` and `finalizer` each carry an `aws_lambda_function_event_invoke_config` with
 `maximum_retry_attempts = 0`: the Lambda service never re-invokes a dead engine Lambda. A Lambda
