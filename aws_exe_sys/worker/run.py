@@ -196,25 +196,32 @@ def run(payload: SimplePayload) -> str:
 
         # Never log a command or its output: both can hold secrets. They are in the result.
         for step in result.steps:
-            logger.log(
-                logging.INFO if step.status == "succeeded" else logging.WARNING,
-                "Step finished: trigger_id=%s step=%s status=%s exit_code=%s duration=%.2fs",
-                payload.trigger_id,
-                step.step_name,
-                step.status,
-                step.exit_code,
-                step.duration_seconds,
-            )
+            if step.status != "succeeded":
+                logger.warning(
+                    "Step finished: trigger_id=%s step=%s status=%s exit_code=%s duration=%.2fs",
+                    payload.trigger_id,
+                    step.step_name,
+                    step.status,
+                    step.exit_code,
+                    step.duration_seconds,
+                )
 
         elapsed = time.monotonic() - started_at
-        logger.log(
-            logging.WARNING if result.status == "failed" else logging.INFO,
-            "Worker finished: trigger_id=%s status=%s elapsed=%.2fs result=%s",
-            payload.trigger_id,
-            result.status,
-            elapsed,
-            payload.done_endpoint,
-        )
+        if result.status == "failed":
+            logger.warning(
+                "Worker finished: trigger_id=%s status=%s elapsed=%.2fs result=%s",
+                payload.trigger_id,
+                result.status,
+                elapsed,
+                payload.done_endpoint,
+            )
+        else:
+            logger.info(
+                "Worker finished: trigger_id=%s status=%s elapsed=%.2fs",
+                payload.trigger_id,
+                result.status,
+                elapsed,
+            )
 
         # A missing marker is indistinguishable from a running job to callers.
         # Do not report success when the terminal result could not be persisted.

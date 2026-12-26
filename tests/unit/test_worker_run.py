@@ -1036,13 +1036,9 @@ def test_failed_step_is_logged_without_command_or_output(mock_fetch, mock_write,
 
     assert "marker-word" in mock_write.call_args.args[1].steps[1].output
     assert "marker-word" not in caplog.text
-    first, second, finished = caplog.records
-    assert first.levelname == "INFO"
-    assert first.getMessage().startswith(
-        "Step finished: trigger_id=t-stalled step=step-0 status=succeeded exit_code=0 duration="
-    )
-    assert second.levelname == "WARNING"
-    assert second.getMessage().startswith(
+    failed_step, finished = caplog.records
+    assert failed_step.levelname == "WARNING"
+    assert failed_step.getMessage().startswith(
         "Step finished: trigger_id=t-stalled step=step-1 status=failed exit_code=7 duration="
     )
     assert finished.levelname == "WARNING"
