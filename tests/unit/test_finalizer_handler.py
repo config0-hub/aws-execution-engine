@@ -198,6 +198,5 @@ def test_fallback_is_logged_without_terminal_context(s3_client, caplog):
             "Fallback result written: trigger_id=trg-001 classification=codebuild_failed_without_result"
             " result=s3://done-bucket/trg-001/result.json",
         ),
-        ("INFO", "Worker result preserved: trigger_id=trg-001"),
     ]
     assert "marker-word-from-the-context" not in caplog.text

@@ -109,5 +109,4 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, str]:
             done_endpoint,
         )
         return {"status": "created", "trigger_id": trigger_id}
-    logger.info("Worker result preserved: trigger_id=%s", trigger_id)
     return {"status": "preserved", "trigger_id": trigger_id}
