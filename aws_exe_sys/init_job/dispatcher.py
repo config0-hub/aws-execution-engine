@@ -12,7 +12,7 @@ from botocore.config import Config
 
 from aws_exe_sys.common.payload import SimplePayload
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("init_job.dispatcher")
 
 # Margin added on top of timeout_seconds for the per-build CodeBuild override
 # (ceil to minutes), so CodeBuild's own clock never cuts the work short of the
@@ -48,7 +48,10 @@ def dispatch_to_lambda(payload: SimplePayload) -> dict:
         InvocationType="Event",
         Payload=json.dumps(_payload_to_dict(payload)).encode(),
     )
-    logger.info("Dispatched to Lambda: trigger_id=%s function=%s", payload.trigger_id, function_name)
+    logger.info(
+        "Dispatched to Lambda",
+        extra={"function": function_name, "trigger_id": payload.trigger_id},
+    )
     return response
 
 
@@ -78,7 +81,10 @@ def dispatch_to_codebuild(payload: SimplePayload) -> dict:
         name=execution_name,
         input=json.dumps(sfn_input),
     )
-    logger.info("Dispatched CodeBuild workflow: trigger_id=%s execution=%s", payload.trigger_id, execution_name)
+    logger.info(
+        "Dispatched CodeBuild workflow",
+        extra={"state_machine": state_machine_arn, "trigger_id": payload.trigger_id},
+    )
     return response
 
 

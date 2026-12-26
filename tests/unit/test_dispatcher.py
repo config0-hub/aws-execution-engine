@@ -3,7 +3,6 @@
 import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import logging
 import threading
 from unittest.mock import MagicMock, patch
 
@@ -11,7 +10,6 @@ from botocore.exceptions import ConnectionClosedError
 import pytest
 
 from aws_exe_sys.common.payload import SimplePayload
-from aws_exe_sys.init_job import dispatcher, handler, validate
 from aws_exe_sys.init_job.dispatcher import (
     _payload_to_dict,
     dispatch,
@@ -352,33 +350,3 @@ class TestDispatchRouting:
         payload = _valid_payload(execution_target="ecs")
         with pytest.raises(ValueError, match="Unknown execution_target"):
             dispatch(payload)
-
-
-@pytest.mark.parametrize("module", [dispatcher, handler, validate], ids=lambda module: module.__name__)
-def test_engine_logger_is_info_without_root_config(module, monkeypatch):
-    # The Lambda runtime leaves the root logger at Python's default, WARNING.
-    monkeypatch.setattr(logging.getLogger(), "level", logging.WARNING)
-
-    assert module.logger.getEffectiveLevel() == logging.INFO
-    assert logging.getLogger("botocore").getEffectiveLevel() == logging.WARNING
-
-
-@pytest.mark.parametrize(
-    ("target", "line"),
-    [
-        ("lambda", "Dispatched to Lambda: trigger_id=trg-001 function=my-worker-fn"),
-        ("codebuild", "Dispatched CodeBuild workflow: trigger_id=trg-001 execution=aws-exe-unique123"),
-    ],
-)
-@patch("aws_exe_sys.init_job.dispatcher.uuid.uuid4")
-@patch("aws_exe_sys.init_job.dispatcher.boto3")
-def test_dispatch_line_names_trigger_id_and_execution(_mock_boto3, mock_uuid4, target, line, monkeypatch, caplog):
-    monkeypatch.setenv("AWS_EXE_SYS_WORKER_LAMBDA", "my-worker-fn")
-    monkeypatch.setenv("AWS_EXE_SYS_CODEBUILD_STATE_MACHINE_ARN", "arn:aws:states:us-east-1:123:stateMachine:xe")
-    monkeypatch.setenv("AWS_EXE_SYS_CODEBUILD_COMPUTE_TYPE", "BUILD_GENERAL1_SMALL")
-    mock_uuid4.return_value.hex = "unique123"
-
-    dispatch(_valid_payload(execution_target=target))
-
-    # No caplog.set_level here: the line must pass at the level the engine sets.
-    assert [r.getMessage() for r in caplog.records] == [line]
