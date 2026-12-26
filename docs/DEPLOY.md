@@ -4,11 +4,22 @@ The repo includes Terraform in `infra/` for deploying the generic engine API.
 
 ## Directory layout
 
-- `infra/00-bootstrap`: S3 state backend bucket.
+- `infra/00-bootstrap`: S3 bucket for remote state. Optional; no step below uses it.
 - `infra/01-ecr`: tenant ECR repository that mirrors the published `ghcr.io/config0-hub/aws-execution-engine` image.
 - `infra/02-deploy`: Lambda, API Gateway, S3, IAM, CodeBuild, and Step Functions resources.
 
 ## Minimal local flow
+
+Set `AWS_REGION` first. `task ecr:mirror` stops without it, and step 4 reads it. `task ecr:apply` does
+not use it: `tofu` takes the region from `TF_VAR_aws_region` or `infra/01-ecr/terraform.tfvars`, or asks
+for it:
+
+```bash
+export AWS_REGION="<region>"
+```
+
+These steps keep the state in local files, one in each `infra/` folder you apply. If you want remote
+state, `infra/00-bootstrap` creates a bucket for it, and you add the `backend "s3"` block yourself.
 
 1. Build the public release artifacts and upload them to S3:
 
@@ -48,19 +59,21 @@ sops_age_layer_s3_key = "sops-age-layer.zip"
 additional_package_bucket_arns = ["arn:aws:s3:::my-package-bucket"]
 additional_result_bucket_arns  = ["arn:aws:s3:::my-result-bucket"]
 EOF
-terraform init
-terraform apply
+tofu init
+tofu apply
 ```
 
 By default, deployed roles read packages from `<project_prefix>-internal` and write results to
-`<project_prefix>-done`. Configure the additional bucket ARN lists when payloads use other buckets.
+`<project_prefix>-done`. To give a new install globally unique bucket names, set
+`bucket_prefix` in `infra/02-deploy/terraform.tfvars` (up to 54 characters). Only these two
+names change. Keep the same value on updates to avoid replacing buckets. Set
+`BUCKET_PREFIX` to that value when running `tests/smoke/test_deploy.sh`.
+Configure the additional bucket ARN lists when payloads use other buckets.
 
 `init_job`, `worker` and `finalizer` each carry an `aws_lambda_function_event_invoke_config` with
 `maximum_retry_attempts = 0`: the Lambda service never re-invokes a dead engine Lambda. A Lambda
 that dies anyway is reported to the `<project_prefix>-lambda-failures` SQS queue, for people to
 see; the caller fails its own order when no result marker arrives.
-
-Create the tenant ECR repo (`task ecr:apply`) and mirror the published image into it (`task ecr:mirror`) before a CodeBuild execution target that consumes the image from this account.
 
 ## CodeBuild orchestration
 
@@ -81,10 +94,11 @@ For a safe rollout, first deploy and directly test the finalizer and state machi
 environment/role and publish the dispatcher switch. For rollback, restore direct CodeBuild dispatch and its
 scoped `codebuild:StartBuild` permission; do not alter existing terminal markers.
 
-If you do not use the Terraform deployment, you must provision the state machine/finalizer and set the two
+If you do not use the Terraform deployment, you must provision the state machine/finalizer and set the
 dispatch environment variables yourself:
 
 - `AWS_EXE_SYS_WORKER_LAMBDA`
 - `AWS_EXE_SYS_CODEBUILD_STATE_MACHINE_ARN`
+- `AWS_EXE_SYS_CODEBUILD_COMPUTE_TYPE`, which `init_job` reads when a `codebuild` payload has no `compute_type`
 
 See `infra/` for full module details.

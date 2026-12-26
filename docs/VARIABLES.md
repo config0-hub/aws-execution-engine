@@ -2,15 +2,7 @@
 
 ## SimplePayload fields
 
-```text
-trigger_id:        string  (required)
-s3_package_uri:    s3://.../exec.zip
-sops_type:         null | "ssm" | "kms"
-sops_path:         string | null
-commands_b64:      base64(JSON string array)
-done_endpoint:     s3://.../result.json
-execution_target:   "lambda" | "codebuild"
-```
+The table in [`CONTRACT.md`](../CONTRACT.md#submission) lists every field, and says which are required.
 
 ## Rules
 

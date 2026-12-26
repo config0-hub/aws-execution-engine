@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
-import boto3
-from botocore.exceptions import ClientError
+from aws_exe_sys.common.result_writer import ExecutionResult, write_result_if_absent
 
-from aws_exe_sys.common.result_writer import ExecutionResult, _parse_s3_uri
+logger = logging.getLogger(__name__)
 
 _SUCCEEDED = "codebuild_succeeded_without_result"
 _FAILED = "codebuild_failed_without_result"
@@ -37,6 +37,24 @@ def _require_terminal_context(event: dict[str, Any]) -> dict[str, Any]:
     return terminal_context
 
 
+def _terminal_text(terminal_context: dict[str, Any]) -> str:
+    """Return the text to classify: the error name plus the build's own status.
+
+    A real Cause is the whole CodeBuild record, whose field and variable names
+    contain TIMEOUT for every build, so only its BuildStatus is searched.
+    """
+    if "outcome" in terminal_context:
+        return json.dumps(terminal_context, sort_keys=True, separators=(",", ":")).upper()
+
+    cause = terminal_context["Cause"]
+    try:
+        status = json.loads(cause)["Build"]["BuildStatus"]
+    except (ValueError, KeyError, TypeError):
+        # Not a build record, such as a StartBuild refusal: search the text as it is.
+        status = cause
+    return f"{terminal_context['Error']} {status}".upper()
+
+
 def _classify_terminal_context(terminal_context: dict[str, Any]) -> str:
     if "outcome" in terminal_context:
         outcome = terminal_context["outcome"]
@@ -49,19 +67,19 @@ def _classify_terminal_context(terminal_context: dict[str, Any]) -> str:
     else:
         return _TERMINAL_RESULT_MISSING
 
-    serialized = json.dumps(terminal_context, sort_keys=True, separators=(",", ":")).upper()
-    if any(token in serialized for token in ("TIMED_OUT", "TIMED OUT", "TIMEOUT", "STATES.TIMEOUT")):
+    # The error name of a failed build is States.TaskFailed, so FAILED is checked last.
+    text = _terminal_text(terminal_context)
+    if any(token in text for token in ("TIMED_OUT", "TIMED OUT", "TIMEOUT", "STATES.TIMEOUT")):
         return _TIMED_OUT
-    elif any(token in serialized for token in ("STOPPED", "ABORTED", "CANCELLED", "CANCELED")):
+    elif any(token in text for token in ("STOPPED", "ABORTED", "CANCELLED", "CANCELED")):
         return _STOPPED
-    elif any(token in serialized for token in ("FAILED", "FAULT")):
+    elif any(token in text for token in ("FAILED", "FAULT")):
         return _FAILED
     else:
         return _TERMINAL_RESULT_MISSING
 
 
-def _fallback_error(terminal_context: dict[str, Any]) -> str:
-    classification = _classify_terminal_context(terminal_context)
+def _fallback_error(classification: str, terminal_context: dict[str, Any]) -> str:
     context_json = json.dumps(terminal_context, sort_keys=True, separators=(",", ":"))
     return f"{classification}: terminal_context={context_json}"
 
@@ -73,29 +91,22 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, str]:
     trigger_id = _require_non_empty_string(event, "trigger_id")
     done_endpoint = _require_non_empty_string(event, "done_endpoint")
     terminal_context = _require_terminal_context(event)
-    bucket, key = _parse_s3_uri(done_endpoint)
+    classification = _classify_terminal_context(terminal_context)
 
     result = ExecutionResult(
         trigger_id=trigger_id,
         status="failed",
         steps=[],
-        error=_fallback_error(terminal_context),
+        error=_fallback_error(classification, terminal_context),
     )
-    body = json.dumps(result.to_dict(), indent=2).encode("utf-8")
-    s3_client = boto3.client("s3")
 
-    try:
-        s3_client.put_object(
-            Bucket=bucket,
-            Key=key,
-            Body=body,
-            ContentType="application/json",
-            IfNoneMatch="*",
+    # Never log terminal_context: it holds the build's environment.
+    if write_result_if_absent(done_endpoint, result):
+        logger.error(
+            "Fallback result written: trigger_id=%s classification=%s result=%s",
+            trigger_id,
+            classification,
+            done_endpoint,
         )
-    except ClientError as exc:
-        error_code = exc.response["Error"]["Code"]
-        if error_code in ("PreconditionFailed", "412"):
-            return {"status": "preserved", "trigger_id": trigger_id}
-        raise
-
-    return {"status": "created", "trigger_id": trigger_id}
+        return {"status": "created", "trigger_id": trigger_id}
+    return {"status": "preserved", "trigger_id": trigger_id}

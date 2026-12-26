@@ -24,10 +24,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Unit tests (Dockerfile.test, mirrors Taskfile `task test`)
+      - name: Unit and integration tests (Dockerfile.test, mirrors Taskfile `task test` and `task test:integration`)
         run: |
           docker build -f docker/Dockerfile.test -t aws-execution-engine-test:latest .
           docker run --rm aws-execution-engine-test:latest
+          docker run --rm aws-execution-engine-test:latest tests/integration/ -v
 
       - name: Log in to ghcr.io
         uses: docker/login-action@v3
@@ -49,7 +50,7 @@ jobs:
         run: |
           docker run --rm "$IMAGE:${{ steps.tag.outputs.sha }}" bash -c '
             set -euo pipefail
-            python3 -c "import aws_exe_sys.worker.handler"
+            python3 -c "import aws_exe_sys.init_job.handler, aws_exe_sys.worker.handler, aws_exe_sys.finalizer.handler"
             python3 -c "import awslambdaric"
             tofu version
             sops --version

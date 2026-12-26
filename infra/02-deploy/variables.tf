@@ -8,6 +8,18 @@ variable "project_prefix" {
   }
 }
 
+variable "bucket_prefix" {
+  description = "Optional prefix for the internal and done S3 buckets. Defaults to project_prefix."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = length(var.bucket_prefix) <= 54
+    error_message = "bucket_prefix must leave room for -internal within the 63 character S3 limit."
+  }
+}
+
 variable "lambda_memory" {
   description = "Default Lambda memory in MB (0 = use per-function defaults)"
   type        = number
@@ -31,7 +43,7 @@ variable "kms_key_arn" {
   type        = string
 }
 
-# --- Deploy artifact pointers (produced by scripts/build-zip.sh, uploaded by deploy pipeline) ---
+# --- Deploy artifact pointers (produced by scripts/build-release-zip.sh, or by scripts/build-zip.sh in the private release system) ---
 
 variable "engine_zip_s3_bucket" {
   description = "S3 bucket holding the engine deploy artifacts (engine.zip and sops-age-layer.zip)."
@@ -49,7 +61,7 @@ variable "engine_image_uri" {
 }
 
 variable "sops_age_layer_s3_key" {
-  description = "S3 key for sops-age-layer.zip. Attached to worker Lambda only."
+  description = "S3 key for sops-age-layer.zip. Published as a Lambda layer that no Lambda uses: the engine image has sops and age."
   type        = string
 }
 

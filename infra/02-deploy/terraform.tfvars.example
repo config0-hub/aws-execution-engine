@@ -6,7 +6,10 @@ engine_zip_s3_key     = "engine.zip"
 sops_age_layer_s3_key = "sops-age-layer.zip"
 engine_image_uri      = "<account-id>.dkr.ecr.<region>.amazonaws.com/aws-execution-engine:latest"
 
-# Optional access to caller-managed buckets in addition to <project_prefix>-internal/done.
+# Optional prefix for the two engine buckets only. Defaults to project_prefix.
+# bucket_prefix = "xe-unique-install"
+
+# Optional access to caller-managed buckets in addition to the engine buckets.
 additional_package_bucket_arns = ["arn:aws:s3:::my-package-bucket"]
 additional_result_bucket_arns  = ["arn:aws:s3:::my-result-bucket"]
 

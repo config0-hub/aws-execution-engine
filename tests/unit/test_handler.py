@@ -73,6 +73,38 @@ class TestHandlerDirectInvoke:
         assert "Lambda invoke failed" in resp["error"]
 
 
+# -- Refusals are logged ---------------------------------------------------
+
+
+class TestHandlerRefusalLog:
+    @patch("aws_exe_sys.init_job.handler.validate_payload_resources")
+    def test_resource_refusal_is_logged_with_trigger_id(self, mock_validate, caplog):
+        error = "S3 object not found: s3://my-bucket/exec/trg-001/exec.zip"
+        mock_validate.return_value = [error]
+        handler(_valid_payload_dict())
+
+        messages = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert messages == [f"init_job refused: trigger_id=trg-001 errors=['{error}']"]
+
+    def test_invalid_payload_logs_field_names_only(self, caplog):
+        # The validation messages quote the caller's value, and "; " also
+        # separates the messages, so a part of the value can look like one.
+        event = _valid_payload_dict(
+            commands_b64=_b64_cmds(["echo hello", ""]),
+            execution_target="bad",
+            callback_url="ftp://user:value-one@example.com/; value-two rest",
+        )
+        resp = handler(event)
+        assert "value-two" in resp["error"]
+
+        messages = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert messages == [
+            "init_job refused: trigger_id=trg-001 invalid=['commands_b64', 'execution_target', 'callback_url']"
+        ]
+        assert "value-one" not in caplog.text
+        assert "value-two" not in caplog.text
+
+
 # -- SNS unwrapping tests --------------------------------------------------
 
 

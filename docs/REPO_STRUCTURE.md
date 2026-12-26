@@ -6,10 +6,10 @@ aws-exe-sys/
 │   ├── common/
 │   │   ├── payload.py          # SimplePayload + validation
 │   │   ├── lambda_handler.py    # event normalization helpers
-│   │   ├── result_writer.py     # ExecutionResult schema + S3 writer
+│   │   ├── result_writer.py     # ExecutionResult schema, S3 URI parser + S3 writer
 │   │   ├── sops.py             # sops decrypt path
-│   │   ├── statuses.py
-│   │   └── subprocess_runner.py # command execution helpers
+│   │   ├── callback.py         # best-effort completion callback
+│   │   └── subprocess_runner.py # command execution helpers + the execution deadline
 │   ├── init_job/
 │   │   ├── handler.py          # API/Lambda entry for dispatch
 │   │   ├── validate.py         # preflight resource checks
@@ -22,6 +22,7 @@ aws-exe-sys/
 │       └── entrypoint.sh
 ├── infra/
 │   ├── 00-bootstrap
+│   ├── 01-ecr                  # tenant image repository, applied before 02-deploy
 │   └── 02-deploy
 ├── tests/
 │   ├── integration/
@@ -31,7 +32,9 @@ aws-exe-sys/
 ├── docs/
 ├── scripts/
 │   ├── build-release-zip.sh    # standalone public artifact build
-│   └── build-zip.sh            # private compatibility build
+│   ├── build-zip.sh            # private compatibility build
+│   ├── generate_tfvars.sh      # write terraform.tfvars for infra/02-deploy
+│   └── mirror-image.sh         # copy the public image into the tenant ECR repository
 └── .github/workflows/
 ```
 

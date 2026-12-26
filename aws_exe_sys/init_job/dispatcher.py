@@ -1,5 +1,6 @@
 """Dispatch a validated SimplePayload to the appropriate execution target."""
 
+from dataclasses import fields
 import json
 import logging
 import math
@@ -12,21 +13,6 @@ from botocore.config import Config
 from aws_exe_sys.common.payload import SimplePayload
 
 logger = logging.getLogger("init_job.dispatcher")
-
-_PAYLOAD_FIELDS = (
-    "trigger_id",
-    "s3_package_uri",
-    "sops_type",
-    "sops_path",
-    "commands_b64",
-    "done_endpoint",
-    "execution_target",
-    "timeout_seconds",
-    "callback_url",
-    "callback_token",
-    "execution_mode",
-    "compute_type",
-)
 
 # Margin added on top of timeout_seconds for the per-build CodeBuild override
 # (ceil to minutes), so CodeBuild's own clock never cuts the work short of the
@@ -41,7 +27,7 @@ _SFN_TIMEOUT_MARGIN_SECONDS = 300 + 300
 
 def _payload_to_dict(payload: SimplePayload) -> dict[str, str]:
     """Convert payload to a flat dict of string values for dispatch."""
-    return {field: str(getattr(payload, field) or "") for field in _PAYLOAD_FIELDS}
+    return {f.name: str(getattr(payload, f.name) or "") for f in fields(payload)}
 
 
 def dispatch_to_lambda(payload: SimplePayload) -> dict:

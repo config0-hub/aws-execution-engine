@@ -1,6 +1,7 @@
 """Unit tests for the CodeBuild terminal-result finalizer."""
 
 import json
+import logging
 from unittest.mock import MagicMock, patch
 
 import boto3
@@ -45,7 +46,7 @@ def _read_result(s3_client) -> dict:
 
 
 def test_missing_marker_creates_failed_execution_result(s3_client):
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         response = finalizer_handler.handler(_event({"Error": "CodeBuild.BuildFailed", "Cause": "build FAILED"}))
 
     assert response == {"status": "created", "trigger_id": "trg-001"}
@@ -60,7 +61,7 @@ def test_existing_worker_marker_is_preserved(s3_client):
     worker_result = b'{"trigger_id":"trg-001","status":"succeeded","steps":[]}'
     s3_client.put_object(Bucket="done-bucket", Key="trg-001/result.json", Body=worker_result)
 
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         response = finalizer_handler.handler(_event())
 
     assert response == {"status": "preserved", "trigger_id": "trg-001"}
@@ -69,7 +70,7 @@ def test_existing_worker_marker_is_preserved(s3_client):
 
 
 def test_success_without_marker_is_failed_contract_outcome(s3_client):
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         finalizer_handler.handler(_event({"outcome": "succeeded"}))
 
     assert _read_result(s3_client)["error"].startswith("codebuild_succeeded_without_result:")
@@ -85,8 +86,45 @@ def test_success_without_marker_is_failed_contract_outcome(s3_client):
     ],
 )
 def test_terminal_context_has_stable_classification(s3_client, terminal_context, classification):
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         finalizer_handler.handler(_event(terminal_context))
+
+    assert _read_result(s3_client)["error"].startswith(f"{classification}:")
+
+
+def _build_record_context(build_status: str) -> dict:
+    """What the Catch passes for a failed build: the Cause is the whole build record.
+
+    Its field and variable names hold TIMEOUT for every build. All values are invented.
+    """
+    record = {
+        "Build": {
+            "Id": "example-worker:00000000-0000-0000-0000-000000000000",
+            "BuildStatus": build_status,
+            "TimeoutInMinutes": 13,
+            "QueuedTimeoutInMinutes": 5,
+            "Environment": {
+                "EnvironmentVariables": [{"Name": "TIMEOUT_SECONDS", "Type": "PLAINTEXT", "Value": "600"}],
+            },
+        },
+        "SdkHttpMetadata": {"HttpStatusCode": 200},
+        "SdkResponseMetadata": {"RequestId": "example-request"},
+    }
+    return {"Error": "States.TaskFailed", "Cause": json.dumps(record)}
+
+
+@pytest.mark.parametrize(
+    ("build_status", "classification"),
+    [
+        ("FAILED", "codebuild_failed_without_result"),
+        ("FAULT", "codebuild_failed_without_result"),
+        ("STOPPED", "codebuild_stopped_without_result"),
+        ("TIMED_OUT", "codebuild_timed_out_without_result"),
+    ],
+)
+def test_real_build_record_is_classified_by_build_status(s3_client, build_status, classification):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
+        finalizer_handler.handler(_event(_build_record_context(build_status)))
 
     assert _read_result(s3_client)["error"].startswith(f"{classification}:")
 
@@ -112,7 +150,7 @@ def test_non_precondition_s3_error_propagates():
     )
 
     with (
-        patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client),
+        patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client),
         pytest.raises(ClientError),
     ):
         finalizer_handler.handler(_event())
@@ -125,14 +163,14 @@ def test_precondition_failure_is_success():
         "PutObject",
     )
 
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         response = finalizer_handler.handler(_event())
 
     assert response["status"] == "preserved"
 
 
 def test_duplicate_invocation_is_idempotent(s3_client):
-    with patch("aws_exe_sys.finalizer.handler.boto3.client", return_value=s3_client):
+    with patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client):
         first = finalizer_handler.handler(_event({"Error": "CodeBuild.BuildFailed", "Cause": "FAILED"}))
         first_body = _read_result(s3_client)
         second = finalizer_handler.handler(_event({"outcome": "succeeded"}))
@@ -141,3 +179,24 @@ def test_duplicate_invocation_is_idempotent(s3_client):
     assert first["status"] == "created"
     assert second["status"] == "preserved"
     assert second_body == first_body
+
+
+def test_fallback_is_logged_without_terminal_context(s3_client, caplog):
+    """The context holds the build's environment, so no log line may carry any of it."""
+    context = {"Error": "States.TaskFailed", "Cause": "build FAILED marker-word-from-the-context"}
+
+    with (
+        patch("aws_exe_sys.common.result_writer.boto3.client", return_value=s3_client),
+        caplog.at_level(logging.INFO, logger="aws_exe_sys"),
+    ):
+        finalizer_handler.handler(_event(context))
+        finalizer_handler.handler(_event(context))
+
+    assert [(r.levelname, r.getMessage()) for r in caplog.records if r.name.startswith("aws_exe_sys")] == [
+        (
+            "ERROR",
+            "Fallback result written: trigger_id=trg-001 classification=codebuild_failed_without_result"
+            " result=s3://done-bucket/trg-001/result.json",
+        ),
+    ]
+    assert "marker-word-from-the-context" not in caplog.text

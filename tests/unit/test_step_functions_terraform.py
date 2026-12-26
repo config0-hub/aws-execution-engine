@@ -1,13 +1,20 @@
 """Contract tests for the CodeBuild Step Functions definition in Terraform."""
 
+import dataclasses
 import json
 from pathlib import Path
 import re
 
 import pytest
 
+from aws_exe_sys.common.payload import SimplePayload
+
 _INFRA = Path(__file__).resolve().parents[2] / "infra" / "02-deploy"
 STATE_MACHINE_TERRAFORM = _INFRA / "step_functions.tf"
+
+# The payload field names, in order. The typed-out list that pins them is in
+# test_dispatcher.py::TestPayloadToDict::test_all_12_fields_present.
+_FIELDS = [f.name for f in dataclasses.fields(SimplePayload)]
 
 # Sentinel values substituted for every Terraform reference the definition's
 # jsonencode(...) expression uses, so the templated HCL renders to concrete
@@ -232,20 +239,7 @@ def test_state_machine_uses_standard_sync_codebuild_and_finalizer():
 def test_shared_override_list_has_exactly_twelve_plaintext_entries():
     source = STATE_MACHINE_TERRAFORM.read_text()
 
-    expected_names = [
-        "TRIGGER_ID",
-        "S3_PACKAGE_URI",
-        "SOPS_TYPE",
-        "SOPS_PATH",
-        "COMMANDS_B64",
-        "DONE_ENDPOINT",
-        "EXECUTION_TARGET",
-        "TIMEOUT_SECONDS",
-        "CALLBACK_URL",
-        "CALLBACK_TOKEN",
-        "EXECUTION_MODE",
-        "COMPUTE_TYPE",
-    ]
+    expected_names = [n.upper() for n in _FIELDS]
     shared_block = source.split("codebuild_env_overrides = [")[1].split("\n  ]")[0]
     for name in expected_names:
         assert shared_block.count(f'Name      = "{name}"') == 1
@@ -371,22 +365,8 @@ def test_state_machine_normalizes_missing_payload_keys_before_codebuild():
     assert "States.JsonMerge(States.StringToJson(" in source
     assert "$$.Execution.Input, false)" in source
 
-    expected_default_keys = {
-        "trigger_id",
-        "s3_package_uri",
-        "sops_type",
-        "sops_path",
-        "commands_b64",
-        "done_endpoint",
-        "execution_target",
-        "timeout_seconds",
-        "callback_url",
-        "callback_token",
-        "execution_mode",
-        "compute_type",
-    }
     defaults_block = source.split("codebuild_payload_defaults = {")[1].split("}")[0]
-    for key in expected_default_keys:
+    for key in _FIELDS:
         assert f'{key}' in defaults_block, f"missing default for {key}"
         # Every referenced JSONPath has a matching normalized default.
         assert f'"$.{key}"' in source
@@ -407,34 +387,6 @@ def test_state_machine_timeouts_derive_from_timeout_seconds():
 # to the concrete ASL JSON (Terraform references replaced by sentinels) and
 # assert against the rendered structure, not the HCL source text.
 # ---------------------------------------------------------------------------
-
-# The pre-direct-mode (pre-v5.1) shared env-override list: the ten payload
-# fields every build received before the EXECUTION_MODE discriminator landed.
-_PRE_DIRECT_MODE_ENV_NAMES = [
-    "TRIGGER_ID",
-    "S3_PACKAGE_URI",
-    "SOPS_TYPE",
-    "SOPS_PATH",
-    "COMMANDS_B64",
-    "DONE_ENDPOINT",
-    "EXECUTION_TARGET",
-    "TIMEOUT_SECONDS",
-    "CALLBACK_URL",
-    "CALLBACK_TOKEN",
-]
-
-_PRE_DIRECT_MODE_ENV_PATHS = {
-    "TRIGGER_ID": "$.trigger_id",
-    "S3_PACKAGE_URI": "$.s3_package_uri",
-    "SOPS_TYPE": "$.sops_type",
-    "SOPS_PATH": "$.sops_path",
-    "COMMANDS_B64": "$.commands_b64",
-    "DONE_ENDPOINT": "$.done_endpoint",
-    "EXECUTION_TARGET": "$.execution_target",
-    "TIMEOUT_SECONDS": "$.timeout_seconds",
-    "CALLBACK_URL": "$.callback_url",
-    "CALLBACK_TOKEN": "$.callback_token",
-}
 
 
 def test_rendered_definition_is_valid_json(rendered_asl):
@@ -475,14 +427,12 @@ def test_rendered_tasks_share_the_identical_twelve_entry_base_list(rendered_asl)
     default_env = states["RunCodeBuild"]["Parameters"]["EnvironmentVariablesOverride"]
     direct_env = states["RunCodeBuildDirect"]["Parameters"]["EnvironmentVariablesOverride"]
 
-    expected_names = _PRE_DIRECT_MODE_ENV_NAMES + ["EXECUTION_MODE", "COMPUTE_TYPE"]
+    expected_names = [n.upper() for n in _FIELDS]
     assert [entry["Name"] for entry in default_env] == expected_names
     # The direct task's list starts with the structurally identical base list.
     assert direct_env[: len(default_env)] == default_env
 
-    expected_paths = dict(
-        _PRE_DIRECT_MODE_ENV_PATHS, EXECUTION_MODE="$.execution_mode", COMPUTE_TYPE="$.compute_type"
-    )
+    expected_paths = {n.upper(): f"$.{n}" for n in _FIELDS}
     for entry in default_env:
         assert entry["Value.$"] == expected_paths[entry["Name"]]
         assert entry["Type"] == "PLAINTEXT"
@@ -505,17 +455,10 @@ def test_rendered_default_task_matches_baseline_plus_execution_mode_and_compute_
     assert params["TimeoutInMinutesOverride.$"] == "$.build_timeout_minutes"
     assert params["ComputeTypeOverride.$"] == "$.compute_type"
 
-    # The env list is the pre-direct-mode ten entries plus exactly the
-    # EXECUTION_MODE and COMPUTE_TYPE entries - no other drift.
+    # The env list is exactly one entry per payload field, in the model's
+    # order - no other drift.
     env = params["EnvironmentVariablesOverride"]
-    baseline = [
-        {"Name": name, "Value.$": _PRE_DIRECT_MODE_ENV_PATHS[name], "Type": "PLAINTEXT"}
-        for name in _PRE_DIRECT_MODE_ENV_NAMES
-    ]
-    assert env == baseline + [
-        {"Name": "EXECUTION_MODE", "Value.$": "$.execution_mode", "Type": "PLAINTEXT"},
-        {"Name": "COMPUTE_TYPE", "Value.$": "$.compute_type", "Type": "PLAINTEXT"},
-    ]
+    assert env == [{"Name": n.upper(), "Value.$": f"$.{n}", "Type": "PLAINTEXT"} for n in _FIELDS]
 
     # Non-Parameters plumbing unchanged from baseline.
     assert task["TimeoutSecondsPath"] == "$.sfn_timeout_seconds"
@@ -584,18 +527,7 @@ def test_rendered_normalize_pass_merges_defaults_for_all_twelve_keys(rendered_as
     assert merged_expr.endswith("'), $$.Execution.Input, false)")
 
     defaults = json.loads(merged_expr.split("StringToJson('", 1)[1].split("')", 1)[0])
-    assert defaults == {
-        "trigger_id": "",
-        "s3_package_uri": "",
-        "sops_type": "",
-        "sops_path": "",
-        "commands_b64": "",
-        "done_endpoint": "",
-        "execution_target": "",
-        "timeout_seconds": "",
-        "callback_url": "",
-        "callback_token": "",
-        "execution_mode": "",
+    assert defaults == dict.fromkeys(_FIELDS, "") | {
         "compute_type": _SENTINELS["local.codebuild_compute"],
     }
     assert normalize["OutputPath"] == "$.merged"

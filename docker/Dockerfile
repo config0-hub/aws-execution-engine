@@ -48,7 +48,7 @@ RUN python3 -m pip install --no-cache-dir -r requirements.txt --target "${ENGINE
 # Lambda runtime interface client: lets the same image serve the three engine
 # Lambdas as container images (entry_point/command set per function in
 # infra/02-deploy/lambdas.tf).
-RUN python3 -m pip install --no-cache-dir awslambdaric --target "${ENGINE_TASK_ROOT}"
+RUN python3 -m pip install --no-cache-dir awslambdaric==4.2.3 --target "${ENGINE_TASK_ROOT}"
 
 # Container-image Lambdas set no working directory guarantee for module
 # resolution; make ENGINE_TASK_ROOT importable everywhere.

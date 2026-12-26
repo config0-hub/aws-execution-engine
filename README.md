@@ -27,6 +27,9 @@ Supported execution targets:
 | `execution_target` | Yes | `lambda` or `codebuild` |
 | `timeout_seconds` | Yes | Overall execution timeout in seconds, a positive integer |
 
+Four more fields are optional: `callback_url`, `callback_token`, `execution_mode` and `compute_type`.
+The table in [`CONTRACT.md`](CONTRACT.md#submission) has the rule for every field.
+
 Example:
 
 ```json
@@ -62,6 +65,7 @@ The matching variable is required for each dispatch path:
 
 - `AWS_EXE_SYS_WORKER_LAMBDA` (for `lambda` dispatch)
 - `AWS_EXE_SYS_CODEBUILD_STATE_MACHINE_ARN` (for `codebuild` dispatch)
+- `AWS_EXE_SYS_CODEBUILD_COMPUTE_TYPE` (for `codebuild` dispatch of a payload without `compute_type`)
 
 The Terraform deployment also sets the managed package and result bucket names:
 

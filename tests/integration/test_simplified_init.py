@@ -7,9 +7,11 @@ Only boto3.client calls are mocked; all Python logic runs for real.
 """
 
 import base64
+import dataclasses
 import json
 from unittest.mock import MagicMock, patch
 
+from aws_exe_sys.common.payload import SimplePayload
 from aws_exe_sys.init_job.handler import handler
 
 
@@ -112,11 +114,7 @@ class TestInitValidPayloadDispatch:
         sent = json.loads(call_kwargs["input"])
         # The SFN input is the 12 SimplePayload fields plus the two derived
         # timeout fields the state machine consumes.
-        assert set(sent) == set(_valid_event()) | {
-            "callback_url",
-            "callback_token",
-            "execution_mode",
-            "compute_type",
+        assert set(sent) == {f.name for f in dataclasses.fields(SimplePayload)} | {
             "build_timeout_minutes",
             "sfn_timeout_seconds",
         }

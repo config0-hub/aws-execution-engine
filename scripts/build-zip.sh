@@ -5,10 +5,10 @@
 #
 # Produces (in dist/):
 #   engine.zip         — aws_exe_sys/ source + pip-installed runtime deps.
-#                        Used by init_job + worker Lambdas and extracted by
-#                        CodeBuild for the >15min worker path.
-#   tofu-layer.zip     — bin/tofu               (worker Lambda only)
-#   sops-age-layer.zip — bin/{sops,age,age-keygen} (worker Lambda only)
+#                        Used by direct-mode CodeBuild only: the Lambdas and
+#                        engine-image CodeBuild run the engine image.
+#   tofu-layer.zip     — bin/tofu               (no Lambda uses it)
+#   sops-age-layer.zip — bin/{sops,age,age-keygen} (no Lambda uses it)
 #
 # Lambda Layer extracts to /opt; Lambda PATH includes /opt/bin, so bin/<tool>
 # in the zip resolves to /opt/bin/<tool> at runtime.
@@ -82,8 +82,9 @@ echo "=== Copy ci-lib into container ==="
 lambda_zip_copy_ci_lib "$CI_LIB" "$CONTAINER"
 
 echo "=== Install Python deps inside container ==="
+docker cp "$SVC_DIR/requirements.txt" "$CONTAINER:/tmp/requirements.txt"
 lambda_zip_install_in_container "$CONTAINER" /build/python \
-    'boto3>=1.34.0'
+    -r /tmp/requirements.txt
 
 echo "=== Include monorepo SHA provenance ==="
 # .monorepo-sha is written by sync-forgejo.sh commit_and_push() before the

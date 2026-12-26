@@ -1,8 +1,8 @@
 version: "3"
 
 # Component Taskfile for the aws-execution-engine repo. Mirrors what the
-# Woodpecker pipeline runs: build the Dockerfile.test image (which lints with
-# ruff and copies the contract-drift inputs) and run the unit suite.
+# Woodpecker pipeline and GitHub Actions run: build the Dockerfile.test image
+# (which lints with ruff) and run the unit suite.
 
 tasks:
   test:

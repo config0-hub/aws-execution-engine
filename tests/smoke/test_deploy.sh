@@ -20,36 +20,43 @@ for var in PREFIX AWS_REGION; do
 	fi
 done
 
-INTERNAL_BUCKET="${PREFIX}-internal"
-DONE_BUCKET="${PREFIX}-done"
+INTERNAL_BUCKET="${BUCKET_PREFIX:-$PREFIX}-internal"
+DONE_BUCKET="${BUCKET_PREFIX:-$PREFIX}-done"
 
 for SUFFIX in init-job worker finalizer; do
 	FUNC="${PREFIX}-${SUFFIX}"
-	if aws lambda get-function --function-name "$FUNC" --region "$AWS_REGION" >/dev/null 2>&1; then
+	if err="$(aws lambda get-function --function-name "$FUNC" --region "$AWS_REGION" 2>&1 >/dev/null)"; then
 		pass "Lambda $FUNC exists"
 	else
-		fail "Lambda $FUNC not found"
+		fail "Lambda $FUNC not found: $err"
 	fi
 done
+
+# The bucket and CodeBuild checks use stdout, so their stderr goes to a file.
+errfile="$(mktemp)"
+trap 'rm -f "$errfile"' EXIT
 
 for BUCKET in "$INTERNAL_BUCKET" "$DONE_BUCKET"; do
-	if aws s3api head-bucket --bucket "$BUCKET" --region "$AWS_REGION" 2>/dev/null; then
+	if aws s3api head-bucket --bucket "$BUCKET" --region "$AWS_REGION" 2>"$errfile"; then
 		pass "S3 bucket $BUCKET exists"
 	else
-		fail "S3 bucket $BUCKET not found"
+		fail "S3 bucket $BUCKET not found: $(<"$errfile")"
 	fi
 done
 
-if aws codebuild batch-get-projects --names "${PREFIX}-worker" --region "$AWS_REGION" 2>/dev/null | grep -q "${PREFIX}-worker"; then
+# A missing project is not an error: AWS exits 0 and lists its name under projectsNotFound.
+if ! out="$(aws codebuild batch-get-projects --names "${PREFIX}-worker" --region "$AWS_REGION" --query 'projects[].name' --output text 2>"$errfile")"; then
+	fail "CodeBuild project ${PREFIX}-worker not found: $(<"$errfile")"
+elif [ "$out" = "${PREFIX}-worker" ]; then
 	pass "CodeBuild project ${PREFIX}-worker exists"
 else
 	fail "CodeBuild project ${PREFIX}-worker not found"
 fi
 
-if aws stepfunctions describe-state-machine --state-machine-arn "arn:aws:states:${AWS_REGION}:$(aws sts get-caller-identity --query Account --output text):stateMachine:${PREFIX}-codebuild" --region "$AWS_REGION" >/dev/null 2>&1; then
+if err="$(aws stepfunctions describe-state-machine --state-machine-arn "arn:aws:states:${AWS_REGION}:$(aws sts get-caller-identity --query Account --output text):stateMachine:${PREFIX}-codebuild" --region "$AWS_REGION" 2>&1 >/dev/null)"; then
 	pass "Step Functions state machine ${PREFIX}-codebuild exists"
 else
-	fail "Step Functions state machine ${PREFIX}-codebuild not found"
+	fail "Step Functions state machine ${PREFIX}-codebuild not found: $err"
 fi
 
 echo ""

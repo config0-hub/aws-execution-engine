@@ -4,6 +4,7 @@ import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import stat
@@ -16,8 +17,10 @@ import zipfile
 
 import pytest
 
+from aws_exe_sys.common.payload import SimplePayload
 from aws_exe_sys.common.result_writer import ExecutionResult, StepResult
 from aws_exe_sys.common.sops import SopsKeyExpired
+from aws_exe_sys.common.subprocess_runner import ExecutionTimedOut
 from aws_exe_sys.worker.handler import handler
 from aws_exe_sys.worker.run import cleanup_stale_workdirs, run
 
@@ -134,7 +137,7 @@ class TestScratchCleanup:
         mock_run_commands.side_effect = execute_commands
 
         for trigger_id in ("first", "second"):
-            status = run(
+            status = run(SimplePayload(
                 trigger_id=trigger_id,
                 s3_package_uri="s3://bucket/exec.zip",
                 sops_type=None,
@@ -143,7 +146,7 @@ class TestScratchCleanup:
                 done_endpoint=DONE_ENDPOINT,
                 execution_target="lambda",
                 timeout_seconds=3600,
-            )
+            ))
             assert status == "succeeded"
 
         assert len(workdirs) == 2
@@ -163,7 +166,7 @@ class TestScratchCleanup:
     ):
         mock_cleanup.side_effect = OSError("cleanup denied")
 
-        status = run(
+        status = run(SimplePayload(
             trigger_id="cleanup-failed",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type=None,
@@ -172,7 +175,7 @@ class TestScratchCleanup:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=3600,
-        )
+        ))
 
         assert status == "failed"
         mock_fetch.assert_not_called()
@@ -202,7 +205,7 @@ class TestRunHappyPath:
             StepResult(step_name="step-0", status="succeeded", exit_code=0, duration_seconds=0.1, output="ok"),
         ]
 
-        status = run(
+        status = run(SimplePayload(
             trigger_id="t-1",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type="ssm",
@@ -211,7 +214,7 @@ class TestRunHappyPath:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=3600,
-        )
+        ))
 
         assert status == "succeeded"
         mock_fetch.assert_called_once_with("s3://bucket/exec.zip", deadline=ANY)
@@ -239,7 +242,7 @@ class TestRunHappyPath:
             StepResult(step_name="step-0", status="succeeded", exit_code=0, duration_seconds=0.1, output="ok"),
         ]
 
-        status = run(
+        status = run(SimplePayload(
             trigger_id="t-2",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type=None,
@@ -248,7 +251,7 @@ class TestRunHappyPath:
             done_endpoint=DONE_ENDPOINT,
             execution_target="codebuild",
             timeout_seconds=3600,
-        )
+        ))
 
         assert status == "succeeded"
         result_arg = mock_write.call_args[0][1]
@@ -272,7 +275,7 @@ class TestRunHappyPath:
             StepResult(step_name="step-0", status="succeeded", exit_code=0, duration_seconds=0.1, output=""),
         ]
 
-        run(
+        run(SimplePayload(
             trigger_id="t-env",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type="kms",
@@ -281,7 +284,7 @@ class TestRunHappyPath:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=3600,
-        )
+        ))
 
         # Check that env dict passed to run_commands includes the SOPS var
         call_kwargs = mock_run_cmds.call_args
@@ -301,7 +304,7 @@ class TestRunS3DownloadFail:
     ):
         mock_fetch.side_effect = Exception("S3 download failed: NoSuchKey")
 
-        status = run(
+        status = run(SimplePayload(
             trigger_id="t-s3fail",
             s3_package_uri="s3://bucket/missing.zip",
             sops_type=None,
@@ -310,7 +313,7 @@ class TestRunS3DownloadFail:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=3600,
-        )
+        ))
 
         assert status == "failed"
         mock_write.assert_called_once()
@@ -336,7 +339,7 @@ class TestRunSopsFail:
         mock_fetch.return_value = "/tmp/work"
         mock_sops.side_effect = SopsKeyExpired("key /sops/key is missing or expired")
 
-        status = run(
+        status = run(SimplePayload(
             trigger_id="t-sops",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type="ssm",
@@ -345,7 +348,7 @@ class TestRunSopsFail:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=3600,
-        )
+        ))
 
         assert status == "failed"
         mock_write.assert_called_once()
@@ -366,7 +369,7 @@ class TestRunSopsFail:
         mock_fetch.return_value = "/tmp/work"
         mock_sops.side_effect = RuntimeError("sops binary not found")
 
-        status = run(
+        status = run(SimplePayload(
             trigger_id="t-sops-err",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type="ssm",
@@ -375,7 +378,7 @@ class TestRunSopsFail:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=3600,
-        )
+        ))
 
         assert status == "failed"
         result_arg = mock_write.call_args[0][1]
@@ -401,7 +404,7 @@ class TestRunCommandFail:
             StepResult(step_name="step-1", status="failed", exit_code=1, duration_seconds=0.2, output="error"),
         ]
 
-        status = run(
+        status = run(SimplePayload(
             trigger_id="t-cmdfail",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type=None,
@@ -410,7 +413,7 @@ class TestRunCommandFail:
             done_endpoint=DONE_ENDPOINT,
             execution_target="codebuild",
             timeout_seconds=3600,
-        )
+        ))
 
         assert status == "failed"
         result_arg = mock_write.call_args[0][1]
@@ -433,7 +436,7 @@ class TestRunAlwaysWritesResult:
     ):
         mock_fetch.side_effect = Exception("boom")
 
-        run(
+        run(SimplePayload(
             trigger_id="t-boom",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type=None,
@@ -442,7 +445,7 @@ class TestRunAlwaysWritesResult:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=3600,
-        )
+        ))
 
         mock_write.assert_called_once()
         assert mock_write.call_args[0][0] == DONE_ENDPOINT
@@ -461,7 +464,7 @@ class TestRunAlwaysWritesResult:
             StepResult(step_name="step-0", status="succeeded", exit_code=0, duration_seconds=0.1, output=""),
         ]
 
-        run(
+        run(SimplePayload(
             trigger_id="t-ok",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type=None,
@@ -470,7 +473,7 @@ class TestRunAlwaysWritesResult:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=3600,
-        )
+        ))
 
         mock_write.assert_called_once()
 
@@ -486,7 +489,7 @@ class TestRunAlwaysWritesResult:
         mock_fetch.return_value = "/tmp/work"
         mock_sops.side_effect = SopsKeyExpired("gone")
 
-        run(
+        run(SimplePayload(
             trigger_id="t-sops-gone",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type="ssm",
@@ -495,7 +498,7 @@ class TestRunAlwaysWritesResult:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=3600,
-        )
+        ))
 
         mock_write.assert_called_once()
 
@@ -511,7 +514,7 @@ class TestRunAlwaysWritesResult:
         mock_write.side_effect = OSError("S3 write failed")
 
         with pytest.raises(OSError, match="S3 write failed"):
-            run(
+            run(SimplePayload(
                 trigger_id="t-write-fail",
                 s3_package_uri="s3://bucket/exec.zip",
                 sops_type=None,
@@ -520,7 +523,7 @@ class TestRunAlwaysWritesResult:
                 done_endpoint=DONE_ENDPOINT,
                 execution_target="lambda",
                 timeout_seconds=3600,
-            )
+            ))
 
 
 class TestRunCallback:
@@ -542,7 +545,7 @@ class TestRunCallback:
             StepResult(step_name="step-0", status="succeeded", exit_code=0, duration_seconds=0.1, output="ok"),
         ]
 
-        run(
+        run(SimplePayload(
             trigger_id="t-no-cb",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type=None,
@@ -551,7 +554,7 @@ class TestRunCallback:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=3600,
-        )
+        ))
 
         mock_post_callback.assert_called_once_with(None, None, mock_write.call_args[0][1])
 
@@ -574,7 +577,7 @@ class TestRunCallback:
         mock_write.side_effect = lambda *a, **k: call_order.append("write_result")
         mock_post_callback.side_effect = lambda *a, **k: call_order.append("post_callback")
 
-        run(
+        run(SimplePayload(
             trigger_id="t-cb",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type=None,
@@ -585,7 +588,7 @@ class TestRunCallback:
             timeout_seconds=3600,
             callback_url="https://caller.example.com/hooks/done",
             callback_token="tok-abc",
-        )
+        ))
 
         assert call_order == ["write_result", "post_callback"]
         mock_post_callback.assert_called_once_with(
@@ -609,7 +612,7 @@ class TestRunCallback:
         mock_fetch.side_effect = Exception("boom")
         mock_post_callback.return_value = None  # post_callback never raises by contract
 
-        status = run(
+        status = run(SimplePayload(
             trigger_id="t-cb-fail",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type=None,
@@ -620,7 +623,7 @@ class TestRunCallback:
             timeout_seconds=3600,
             callback_url="https://caller.example.com/hooks/done",
             callback_token="tok-abc",
-        )
+        ))
 
         assert status == "failed"
         mock_post_callback.assert_called_once()
@@ -641,7 +644,7 @@ class TestRunCallback:
         mock_write.side_effect = OSError("S3 write failed")
 
         with pytest.raises(OSError, match="S3 write failed"):
-            run(
+            run(SimplePayload(
                 trigger_id="t-write-fail-cb",
                 s3_package_uri="s3://bucket/exec.zip",
                 sops_type=None,
@@ -652,7 +655,7 @@ class TestRunCallback:
                 timeout_seconds=3600,
                 callback_url="https://caller.example.com/hooks/done",
                 callback_token="tok-abc",
-            )
+            ))
 
         mock_post_callback.assert_not_called()
 
@@ -671,7 +674,7 @@ class TestRunDeadline:
     ):
         mock_fetch.return_value = str(tmp_path)
 
-        status = run(
+        status = run(SimplePayload(
             trigger_id="t-timeout",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type=None,
@@ -680,7 +683,7 @@ class TestRunDeadline:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=1,
-        )
+        ))
 
         assert status == "failed"
         mock_write.assert_called_once()
@@ -707,7 +710,7 @@ class TestRunDeadline:
         ]
         before = time.monotonic()
 
-        run(
+        run(SimplePayload(
             trigger_id="t-deadline",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type=None,
@@ -716,7 +719,7 @@ class TestRunDeadline:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=600,
-        )
+        ))
 
         deadline = mock_run_cmds.call_args.kwargs["deadline"]
         assert before + 600 <= deadline <= time.monotonic() + 600
@@ -913,7 +916,7 @@ class TestRunDeadlineCoversPreparation:
         monkeypatch.setenv("PATH", f"{fake_bin}:{os.environ['PATH']}")
         started = time.monotonic()
 
-        status = run(
+        status = run(SimplePayload(
             trigger_id="t-hung-sops",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type="kms",
@@ -922,7 +925,7 @@ class TestRunDeadlineCoversPreparation:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=1,
-        )
+        ))
 
         assert time.monotonic() - started < 10, "sops ran past the deadline"
         assert status == "failed"
@@ -954,7 +957,7 @@ class TestRunNoEnvironMutation:
         ]
 
         env_before = os.environ.copy()
-        run(
+        run(SimplePayload(
             trigger_id="t-env",
             s3_package_uri="s3://bucket/exec.zip",
             sops_type="kms",
@@ -963,8 +966,101 @@ class TestRunNoEnvironMutation:
             done_endpoint=DONE_ENDPOINT,
             execution_target="lambda",
             timeout_seconds=3600,
-        )
+        ))
         env_after = os.environ.copy()
 
         assert "INJECTED_VAR" not in env_after
         assert env_before == env_after
+
+
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_unexpected_error_with_text_is_stored_unchanged(mock_fetch, mock_write):
+    """Nothing is added, because openci-tf refuses an error longer than 2,000 characters."""
+    mock_fetch.side_effect = KeyError("Body")
+
+    status = run(SimplePayload.from_dict(_handler_event()))
+
+    assert status == "failed"
+    assert mock_write.call_args.args[1].error == "'Body'"
+
+
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_error_without_text_stores_the_type(mock_fetch, mock_write):
+    mock_fetch.side_effect = RuntimeError()
+
+    status = run(SimplePayload.from_dict(_handler_event()))
+
+    assert status == "failed"
+    assert mock_write.call_args.args[1].error == "RuntimeError"
+
+
+@pytest.mark.parametrize(
+    ("raised", "stored_error"),
+    [
+        (
+            ExecutionTimedOut("deadline passed while fetching the SOPS key from SSM", []),
+            "execution timed out at 7 seconds: deadline passed while fetching the SOPS key from SSM",
+        ),
+        (
+            SopsKeyExpired("SOPS key at SSM path '/sops/key' is missing or expired"),
+            "sops_key_expired: SOPS key at SSM path '/sops/key' is missing or expired",
+        ),
+    ],
+)
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.handle_sops")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_matched_error_prefixes_are_unchanged(mock_fetch, mock_sops, mock_write, raised, stored_error):
+    """Config0 matches the first text by its prefix, so both stay byte for byte."""
+    mock_fetch.return_value = "/tmp/work"
+    mock_sops.side_effect = raised
+
+    status = run(SimplePayload.from_dict(_handler_event(sops_type="ssm", sops_path="/sops/key", timeout_seconds=7)))
+
+    assert status == "failed"
+    assert mock_write.call_args.args[1].error == stored_error
+
+
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_failed_step_is_logged_without_command_or_output(mock_fetch, mock_write, tmp_path, caplog):
+    """The log names the failed step, its exit code and the result's address. The command
+    and its output can hold secrets, so they stay in the result."""
+    mock_fetch.return_value = str(tmp_path)
+    caplog.set_level(logging.INFO, logger="aws_exe_sys.worker.run")
+    commands_b64 = _encode_commands(["echo ok", "echo marker-word; exit 7"])
+
+    run(SimplePayload.from_dict(_handler_event(commands_b64=commands_b64, timeout_seconds=60)))
+
+    assert "marker-word" in mock_write.call_args.args[1].steps[1].output
+    assert "marker-word" not in caplog.text
+    failed_step, finished = caplog.records
+    assert failed_step.levelname == "WARNING"
+    assert failed_step.getMessage().startswith(
+        "Step finished: trigger_id=t-stalled step=step-1 status=failed exit_code=7 duration="
+    )
+    assert finished.levelname == "WARNING"
+    assert finished.getMessage().startswith("Worker finished: trigger_id=t-stalled status=failed elapsed=")
+    assert finished.getMessage().endswith(f" result={DONE_ENDPOINT}")
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [
+        ExecutionTimedOut("deadline passed while fetching the package", []),
+        SopsKeyExpired("SOPS key at SSM path '/sops/key' is missing or expired"),
+        KeyError("Body"),
+    ],
+)
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_every_worker_error_line_has_trigger_id(mock_fetch, _mock_write, raised, caplog):
+    mock_fetch.side_effect = raised
+
+    run(SimplePayload.from_dict(_handler_event()))
+
+    assert "ERROR" in [record.levelname for record in caplog.records]
+    for record in caplog.records:
+        assert "trigger_id=t-stalled" in record.getMessage()

@@ -1,0 +1,24 @@
+name: test
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build test image (lints with ruff)
+        run: docker build -f docker/Dockerfile.test -t aws-execution-engine-test:latest .
+
+      - name: Unit tests
+        run: docker run --rm aws-execution-engine-test:latest
+
+      - name: Integration tests
+        run: docker run --rm aws-execution-engine-test:latest tests/integration/ -v

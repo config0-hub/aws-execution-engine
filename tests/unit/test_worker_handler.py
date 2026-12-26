@@ -92,6 +92,14 @@ class TestPreRunFailureStillWritesResult:
         assert marker["trigger_id"] == "trg-bad"
 
     @patch("aws_exe_sys.worker.handler.write_result")
+    def test_pre_run_failure_line_has_trigger_id(self, _mock_write, caplog):
+        handler({"trigger_id": "trg-bad", "done_endpoint": DONE_ENDPOINT})
+
+        (record,) = caplog.records
+        assert record.levelname == "ERROR"
+        assert "trigger_id=trg-bad" in record.getMessage()
+
+    @patch("aws_exe_sys.worker.handler.write_result")
     def test_marker_write_failure_is_raised(self, mock_write):
         mock_write.side_effect = OSError("S3 write failed")
         event = {
