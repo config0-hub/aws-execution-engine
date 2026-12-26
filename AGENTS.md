@@ -164,8 +164,9 @@ validation, the resource checks and dispatch (`aws_exe_sys/init_job/handler.py`)
 `except Exception` logs any unexpected exception from any of them in the
 `config0-xe-init-job` CloudWatch logs. That includes a dispatch exception and a
 resource-check exception other than `ClientError`, which `validate.py` does not catch.
-Returned `resource_errors` and a caught `PayloadValidationError` are returned and
-discarded, and are not logged.
+Before returning an error, `handler` in `aws_exe_sys/init_job/handler.py` logs
+`init_job refused` at ERROR with `trigger_id` and either the returned
+`resource_errors` or the invalid field names for a caught `PayloadValidationError`.
 
 The worker is the only writer of the real result. The finalizer Lambda
 (`aws_exe_sys.finalizer.handler`), which the CodeBuild workflow invokes after the build
@@ -259,7 +260,7 @@ take: the hub `assume_engine` session as the bare `AWS_*` and the target
 `assume_target` session as `CONFIG0_TARGET_AWS_*` (`config0-worker`
 `internal/consumer/executor.go`). `agent/` is not an `EngineDelegatingRole`, so no
 engine package is sealed, and the target-bare branch that `gitops/tenant/execute` and
-`project/delete` take is not used. `hostOrder` does not change, so the host-only
+`run_definition/delete` take is not used. `hostOrder` does not change, so the host-only
 `CONFIG0_ENGINE_CREDS_EXPIRE_AT` is not set.
 
 The submit order's fire pass uses `CONFIG0_TARGET_AWS_*` to write the brief to the
@@ -285,7 +286,7 @@ Cancel of one AI order and Cancel of a run stop a running submit order
    `cancel_requested`, `cancel_requested_at` and `cancel_requested_by`. Cancel of one
    order writes them at once. For Cancel of a run, saas-api copies the run's Cancel
    mark to the FIRE record when the runner daemon posts progress (`record_progress`,
-   `config0_saas_api/projectlib/fire_record.py`), also when the post is not newer than
+   `config0_saas_api/run_definition_lib/fire_record.py`), also when the post is not newer than
    the last one. An order that was already cancelled on its own keeps its first person
    and time.
 2. saas-api answers the progress post with `cancel`. The daemon posts every 60
@@ -419,7 +420,7 @@ Exit `135` parks the order at `phase2complete`. What the consumer stores, and wh
 | `CONFIG0_APPROVAL_WATCH=<watch>` (only a `gitops/tenant/execute` order; `config0_cli` `handlers/gitops.py`) | The approval watch, with no `engine_done_endpoint` and `expire_at` set to `0`, which means no deadline. No engine execution is involved. | Asks QHost for the decision on the run's `pipeline_run` record. A delivered decision, or a head change recorded for the watched checkpoint, requeues the order for the second pass. An absent decision leaves it parked. |
 | `CONFIG0_REGISTRY_WATCH=<watch>` (only a `gitops/tenant/execute` order running an `apply` or `destroy`; `config0_cli` `handlers/gitops.py`, raised by `gitops/pr_machine.py` `RegistryWatchRequired` once the openci run id is on the `pipeline_run` record; CON-81, decision 2026-10-12) | The registry watch (`run_record_id`, `openci_run_id`, `run_registry_table_name`), with no `engine_done_endpoint`, and `expire_at` set to the worker's own `T + 120` (`engineWatchTimeout`): the openci run is the delegated work and the order's timeout is its deadline. No engine execution is involved. | Reads the run's row in openci-tf's run registry (`pk=run#<openci_run_id>`, `sk=meta`, one consistent `GetItem` under the `assume_engine` session; `internal/publisher/engine_poller.go` `checkRegistry`). Any terminal status (`succeeded`, `failed`, `infrastructure_error`, `skipped`) requeues the order for the second pass, which resumes the PR machine from `data.mutation_state` and fails loud on a failed run. A non-terminal status leaves it parked until `expire_at`; past it, the expiry path (step 2 above) returns the order to phase 1, whose pass finds the recorded run still not terminal and fails loud without starting a second openci run. A decided stage drains this park like an approval park. |
 | `CONFIG0_ENGINE_EXPIRE_AT=<epoch second>` for `check/wait/run` | The admitted deadline from saas-api. No engine or endpoint. | Read `metadata.run_status` on the order. A timely answer releases finalize. See the order-row contract. |
-| Neither line | No watch, and no deadline. | Skips the order on every poll. Only a shellout script or a `sh -c` role command that itself exits `135` reaches this row; a `gitops/tenant/execute` order that does fails instead, with exit code `1`. |
+| Neither line | Nothing. The consumer fails the order with exit code `1`: a `135` with no watch line and no done-endpoint line has nothing that could release the park (`internal/consumer/executor.go` `doneEndpointMetadata`, proved by `TestParkWithNothingToWatchFails`). | Never sees the order parked. |
 
 ## The timeout rule: one number, T
 
@@ -432,7 +433,7 @@ The submit order (`agent/server/submit`) carries a second number. Its `timeout=9
 stays the target-credential session input and the inserter's check. Each consumer
 pass is capped at 600 seconds. The submit order's
 park deadline is `phase2complete_timeout`, a stack argument the stack puts in the
-order's inputted values (`add_jiffy_cli(overide_values=...)`). The handler reads it
+order's inputted values (`add_agent_submit_order(arguments=...)`). The handler reads it
 from `CONFIG0_PARAMS.inputted`, never from `params.timeout`, `TIMEOUT` or
 `BUILD_TIMEOUT`, and the requeue strip (`StripEngineHandshake`) keeps it. The fire
 pass turns it into one absolute deadline, writes it into the brief, and prints
