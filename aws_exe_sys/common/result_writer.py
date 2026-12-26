@@ -68,7 +68,8 @@ def write_result(
     bucket, key = parse_s3_uri(done_endpoint)
     if s3_client is None:
         s3_client = boto3.client("s3")
-    # No ContentType: openci-tf refuses a worker-written marker that names one.
+    # No ContentType: S3 then stores binary/octet-stream. For a successful run openci-tf
+    # accepts that type or application/octet-stream, and refuses application/json.
     s3_client.put_object(Bucket=bucket, Key=key, Body=_serialize(result))
     return key
 

@@ -1,8 +1,9 @@
 """The S3 PutObject call of each result-marker writer, argument by argument.
 
 The two writers differ on purpose. The finalizer creates the marker only when
-none exists and names a content type. ``write_result`` sends neither argument:
-openci-tf refuses a worker-written marker that carries a content type.
+none exists and names a content type. ``write_result`` sends neither argument,
+so S3 stores ``binary/octet-stream``. For a successful run openci-tf accepts
+that type or ``application/octet-stream``, and refuses ``application/json``.
 
 ``boto3.client`` is patched on the boto3 module, so these tests do not depend
 on which engine module makes the client.
