@@ -2,7 +2,7 @@
 
 # aws-execution-engine
 
-The generic AWS engine. It downloads a staged package, decrypts its secrets if it has any, runs the shell commands it receives, and writes the result. It has no config0, stack, tofu, or terraform logic.
+The generic AWS engine. It downloads a staged package, decrypts its secrets if it has any, runs the shell commands it receives, and writes the result. It has no config0, workflow, tofu, or terraform logic.
 
 Read before changing anything here:
 
@@ -38,10 +38,10 @@ The run has four distinct roles:
 
 | Component | Responsibility |
 | --- | --- |
-| config0 stack | Declares the work. The stack does not build or run shell commands. |
+| config0 workflow | Declares the work. The workflow does not build or run shell commands. |
 | Python `config0_publisher` library | Builds the tofu or terraform command strings, encodes them as `commands_b64`, stages the S3 package, invokes the engine for delegated work, reads the result, and records the resource. The library runs inside the consumer's Python CLI subprocess. |
 | Go `config0-worker` | Orchestrates the run and owns the order queue. Its consumer role claims an order and starts the Python CLI subprocess. Its `run_publisher` role promotes orders and watches delegated jobs. The Go worker does not build tofu commands or invoke the engine. |
-| `aws-execution-engine` | Downloads the staged package, optionally decrypts its secrets, runs the shell commands it receives, and writes the result. The engine has no config0, stack, tofu, or terraform logic. |
+| `aws-execution-engine` | Downloads the staged package, optionally decrypts its secrets, runs the shell commands it receives, and writes the result. The engine has no config0, workflow, tofu, or terraform logic. |
 
 `config0_publisher` and `run_publisher` are different things. The Python
 `config0_publisher` library invokes the engine. The Go `run_publisher` role watches the
@@ -62,7 +62,7 @@ sync or async field in `SimplePayload`.
 | --- | --- |
 | Inline | This is the default for almost every order. The publisher does the work inside the consumer's CLI subprocess and returns in the same pass. There is no engine payload, result marker, or exit-135 park. |
 | Engine-delegated, asynchronous | This is the default for delegated heavy or long-running work. The publisher invokes the engine and returns. The CLI exits `135`, the consumer parks the order, and the Go `run_publisher` role watches the S3 result marker. Any result marker brings a second consumer pass, the finalize pass: a `succeeded` marker finalizes the order there; a `failed` marker is reported there, so the config0_cli handler records the partial create's unconfirmed index row before the consumer records the attempt failed (see "Asynchronous delegated lifecycle"). |
-| Engine-delegated, synchronous | An author can set `sync=True` for delegated work with a bounded duration. On the `lambda` target the publisher invokes the engine and polls the result marker until the result arrives, and the order returns in the same pass, without exit `135` or a `run_publisher` watch. The `codebuild` target always fires asynchronously, whether or not `sync` is set. When the publisher reports `init` or `in_progress`, the CLI prints the done endpoint and exits `135`; the consumer parks the order and `run_publisher` watches the marker. It records the resource only after the finalize pass reads the completed result. No stack under `src/authoring` sets `sync` today. Unbounded mutations do not use this path because the consumer can run out of time before the engine finishes. |
+| Engine-delegated, synchronous | An author can set `sync=True` for delegated work with a bounded duration. On the `lambda` target the publisher invokes the engine and polls the result marker until the result arrives, and the order returns in the same pass, without exit `135` or a `run_publisher` watch. The `codebuild` target always fires asynchronously, whether or not `sync` is set. When the publisher reports `init` or `in_progress`, the CLI prints the done endpoint and exits `135`; the consumer parks the order and `run_publisher` watches the marker. It records the resource only after the finalize pass reads the completed result. No workflow under `src/authoring` sets `sync` today. Unbounded mutations do not use this path because the consumer can run out of time before the engine finishes. |
 
 An `agent/` order (`agent/server/submit`, `agent/evaluate`, `agent/ask`) takes none
 of the three engine paths and invokes no engine. The submit order's work runs on an
@@ -83,7 +83,7 @@ not set `callback_url`/`callback_token` today, so absent-means-unchanged behavio
 applies to those two for every delegated order in this codebase; a future caller may
 opt in. `execution_mode` is set conditionally: the CodeBuild srcfile helper
 (`config0_publisher/cloud/aws/codebuild_srcfile_helper.py`) sends
-`execution_mode="direct"` only when the stack opts into direct mode, and omits the
+`execution_mode="direct"` only when the workflow opts into direct mode, and omits the
 field entirely otherwise, so a non-opted-in order still sends exactly the pre-v5.1
 shape. `null`/absent means engine-image mode (the CodeBuild project runs the
 ECR-baked engine image, unchanged default behavior); `"direct"` is a dispatch-only
@@ -95,7 +95,7 @@ worker container still runs `commands_b64` exactly as in every other mode, and n
 in-container handler ever reads `execution_mode` — it is dispatch-only.
 `compute_type` is the order's CodeBuild compute size, one of the five AWS
 `BUILD_GENERAL1_SMALL|MEDIUM|LARGE|XLARGE|2XLARGE` values, sent only when the order
-sets one (the stack argument `compute_type`, the order env `BUILD_COMPUTE_TYPE`;
+sets one (the workflow argument `compute_type`, the order env `BUILD_COMPUTE_TYPE`;
 `config0_publisher` `resource/manage_init.py` `_set_build_compute_type` reads it,
 and the engine helpers `TFExecShellHelperMain` and `CodebuildSrcFileHelper` validate
 it in that step at helper init, before any staging write) and omitted otherwise, so the
@@ -206,7 +206,7 @@ A delegated cross-account run uses separate credential sessions:
   infrastructure.
 - The Go worker uses separate run-scoped credentials for its order-queue work.
 
-For every engine-delegating role (`stack/*`, `resource/cli*`, `resource/remove*`) the
+For every engine-delegating role (`workflow/*`, `resource/cli*`, `resource/remove*`) the
 consumer mints both sessions and sets them in one shape: `assume_target` under
 `CONFIG0_TARGET_AWS_*` and `assume_engine` as the bare `AWS_*` (`config0-worker`
 `internal/consumer/executor.go` `injectOrderCreds`). When hub equals target both
@@ -277,6 +277,42 @@ routing executor sends the `agent/` prefix to the CLI leaf (`cliVerbRole`,
 3600-second refusal in `targetCredsDuration` is unchanged: the submit
 order's row timeout is 900, so the session it asks for is 1200 seconds.
 
+## Dialogue on one submit order (CON-116)
+
+`agent_submit` runs headless by default. The workflow parses `dialogue` as a
+boolean. A direct caller of `add_agent_submit_order` passes the boolean in
+`arguments`. Only `True` opts in. The CLI omits the flag for `False`, a missing
+value or the string `"true"`. FIRE accepts a strict boolean. The CLI copies
+`dialogue` into the brief only when the stored FIRE record enables it.
+
+`agent_plan` opts in for one `agent/server/submit` order. It asks the agent
+to clarify a plain text task and return a `plan` without executing it.
+Follow-up questions stay in the same session on the same parked order.
+They create no `agent/ask` orders.
+
+1. The daemon sends the current `question_id` and `text` in `progress.question`
+   on signed progress posts. The API keeps the history in the FIRE record.
+   A newer progress sequence can repeat the same question to collect its answer
+   without adding it twice.
+2. The run page sends `question_id` and `text` to
+   `POST /api/v1/runs/{run_id}/orders/{queue_id}/reply` through its proxy.
+   The API accepts one reply to the owner's current unanswered question.
+   It saves the exact text and time and sets `answer.actor` from the authenticated
+   person's `actor_owner_id`, even when acting for an organization. A stale or
+   duplicate reply or a write that loses a race gets `409`.
+3. Progress returns `data.answer` only for the matching current question,
+   repeating it until acknowledged. After passing the reply to the agent,
+   the daemon sends the question ID as `progress.reply_ack`, even alongside
+   the next question, or as `reply_ack` on the result post. The API records
+   `acknowledged_at` once.
+
+Waiting counts against both `phase2complete_timeout` and `run_timeout`.
+At the work `deadline` the daemon stops waiting
+and the API stops accepting replies and delivering answers. The later
+`expire_at` leaves time for the result and marker. A recorded result or a
+closed run ends the exchange. Cancel of the order or run blocks replies and
+takes priority over an answer the daemon has yet to collect.
+
 ## Cancel of a submit order
 
 Cancel of one AI order and Cancel of a run stop a running submit order
@@ -338,7 +374,7 @@ contract states this rule, the three writes that record the decision, and the ac
 edges ("Running an order a second time"). The steps below keep to it.
 
 1. **Fire and park.** The consumer claims the order and starts the Python CLI
-   subprocess. The stack drives the publisher, which builds the commands, stages the
+   subprocess. The workflow drives the publisher, which builds the commands, stages the
    package, and invokes `config0-xe-init-job`. The engine runs out of band. The CLI
    exits `135` to report "fired, not finished," and the consumer parks the order in
    the non-terminal `phase2complete` state.
@@ -432,7 +468,7 @@ moment it makes the call. AWS limits are only an upper bound our clocks never re
 The submit order (`agent/server/submit`) carries a second number. Its `timeout=900`
 stays the target-credential session input and the inserter's check. Each consumer
 pass is capped at 600 seconds. The submit order's
-park deadline is `phase2complete_timeout`, a stack argument the stack puts in the
+park deadline is `phase2complete_timeout`, a workflow argument the workflow puts in the
 order's inputted values (`add_agent_submit_order(arguments=...)`). The handler reads it
 from `CONFIG0_PARAMS.inputted`, never from `params.timeout`, `TIMEOUT` or
 `BUILD_TIMEOUT`, and the requeue strip (`StripEngineHandshake`) keeps it. The fire
@@ -451,7 +487,7 @@ reads `answer_wait_seconds` from its inputted the same way.
 | CodeBuild build timeout, per build | `ceil(T / 60) + 3` minutes (`T + 180`) as the `TimeoutInMinutesOverride`; the Step Functions state timeout is `T + 600` (the 300 queued bound plus a 300 provisioning margin). The CodeBuild project's static `build_timeout` is only a ceiling the override stays under. A state that times out raises `States.Timeout`, which the task's `Catch` on `States.ALL` routes to `FinalizeResult`, so the finalizer writes the `failed` fallback marker (`codebuild_timed_out_without_result`) when the worker wrote none: a CodeBuild run that never finishes still produces a marker inside `T + 600` plus the finalizer's own seconds, before the `T + 600 + 120` watch. | Engine `aws_exe_sys/init_job/dispatcher.py` `dispatch_to_codebuild` (`_SFN_TIMEOUT_MARGIN_SECONDS`); `infra/02-deploy/step_functions.tf` `RunCodeBuild` / `RunCodeBuildDirect` (`TimeoutSecondsPath`, `Catch`), `FinalizeResult`; `aws_exe_sys/finalizer/handler.py`. |
 | SOPS age key lifetime | `T + 300`, as an SSM `Expiration` policy on the advanced-tier parameter. The engine still deletes the key right after decrypting; the policy only guarantees the key outlives its own call. | `config0_publisher` `cloud/aws/xe_engine.py` `_prepare_sops_package` → `_store_age_key_in_ssm`. |
 | Target-credential session (`assume_target`) | A separate clock, not derived from the table above: `max(order timeout, engine timeout param) + 300`, floor 900, cap 3600, refused above 3600 (the AWS role-chaining cap: the hub assumes `config0-executor-remote` from its own execution role and STS rejects chained sessions longer than 3600s). | `config0-worker` `internal/consumer/executor.go` `targetCredsDuration` requests it; `config0-hub` `config0_hub/auth/credentials.py` `assume_for_creds_endpoint` floors at 900 and refuses above 3600. |
-| Routing | `T` up to 800 → `lambda`; over 800 → `codebuild`. The compute size on `codebuild` is a separate, per-order choice: the stack argument `compute_type` / order env `BUILD_COMPUTE_TYPE` (AWS `BUILD_GENERAL1_*` values), absent = the engine's project default. | `config0_publisher` `resource/tf_exec_shell_helper_main.py` `_resolve_build_method`; `cloud/aws/lambdabuild.py` `validate_execution_timeout` refuses a `lambda` fire above 800. |
+| Routing | `T` up to 800 → `lambda`; over 800 → `codebuild`. The compute size on `codebuild` is a separate, per-order choice: the workflow argument `compute_type` / order env `BUILD_COMPUTE_TYPE` (AWS `BUILD_GENERAL1_*` values), absent = the engine's project default. | `config0_publisher` `resource/tf_exec_shell_helper_main.py` `_resolve_build_method`; `cloud/aws/lambdabuild.py` `validate_execution_timeout` refuses a `lambda` fire above 800. |
 | Worker Lambda function timeout | 900: the AWS upper bound, the last layer, never reached. | Engine `infra/02-deploy/lambdas.tf` `aws_lambda_function.worker`. |
 | AWS async retries | 0: AWS never re-invokes `config0-xe-init-job` or `config0-xe-worker`. The async invoke's maximum event age is 60 seconds: an invoke the Lambda service cannot start within a minute is reported as a death, not started later against an order `config0-worker` has already failed. A Lambda that dies anyway is reported to the on-failure SQS queue, for people to see a death; the order itself is failed by `config0-worker` when no marker arrives by the watch deadline. | Engine `infra/02-deploy/lambdas.tf` `aws_lambda_function_event_invoke_config` (`maximum_event_age_in_seconds = 60`, `maximum_retry_attempts = 0`, `on_failure` destination). |
 
