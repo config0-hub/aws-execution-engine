@@ -137,3 +137,7 @@ terminal state, the finalizer performs an atomic conditional S3 write (`If-None-
 existing worker result. If no result exists, it writes a canonical `failed` result with an empty `steps` list
 and a stable `codebuild_*_without_result` error classification. A successful build without a worker marker is
 therefore a failed contract outcome. Other S3 errors propagate and fail the Step Functions execution.
+
+A timeout marker is terminal for the engine. An operation another service accepted may still be running.
+Before upgrading a shared engine, [update readers](docs/DEPLOY.md#before-upgrading-a-shared-engine)
+that allow another change as soon as they receive a valid timeout result.

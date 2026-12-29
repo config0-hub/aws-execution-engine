@@ -8,6 +8,17 @@ The repo includes Terraform in `infra/` for deploying the generic engine API.
 - `infra/01-ecr`: tenant ECR repository that mirrors the published `ghcr.io/config0-hub/aws-execution-engine` image.
 - `infra/02-deploy`: Lambda, API Gateway, S3, IAM, CodeBuild, and Step Functions resources.
 
+## Before upgrading a shared engine
+
+**Upgrade affected result readers first**, including every hosted and standalone `openci-cf`
+installation that uses this engine. On receiving a valid timeout result, older readers can allow
+another change while CloudFormation is still updating or deleting the stack. The engine now
+shortens long errors, so these readers can accept timeout results they previously rejected.
+
+Before upgrading the engine, test timeout results with both short and long error messages
+after a confirmed apply or destroy. Verify that hosted runs retain the stack lock and standalone
+runs keep the submission open until reconciliation.
+
 ## Minimal local flow
 
 Set `AWS_REGION` first. `task ecr:mirror` stops without it, and step 4 reads it. `task ecr:apply` does
@@ -90,7 +101,8 @@ writes the detailed result; the finalizer only conditionally creates a missing f
 Useful outputs are `codebuild_state_machine_arn`, `codebuild_state_machine_name`, and
 `finalizer_function_name`. These are operator metadata and are not caller payload fields.
 
-For a safe rollout, first deploy and directly test the finalizer and state machine, then update the `init_job`
+After [upgrading affected readers](#before-upgrading-a-shared-engine), deploy and directly test
+the finalizer and state machine, then update the `init_job`
 environment/role and publish the dispatcher switch. For rollback, restore direct CodeBuild dispatch and its
 scoped `codebuild:StartBuild` permission; do not alter existing terminal markers.
 
