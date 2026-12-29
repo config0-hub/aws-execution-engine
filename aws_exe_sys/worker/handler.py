@@ -7,7 +7,7 @@ from typing import Any
 
 from aws_exe_sys.common.lambda_handler import normalize_event
 from aws_exe_sys.common.payload import PayloadValidationError, SimplePayload
-from aws_exe_sys.common.result_writer import ExecutionResult, write_result
+from aws_exe_sys.common.result_writer import ExecutionResult, bounded_error, write_result
 from aws_exe_sys.worker.run import run
 
 logger = logging.getLogger(__name__)
@@ -32,7 +32,7 @@ def _write_prerun_failure(payload_dict: dict[str, Any], error_msg: str) -> None:
     result = ExecutionResult(
         trigger_id=payload_dict.get("trigger_id", ""),
         status="failed",
-        error=error_msg,
+        error=bounded_error(error_msg, classification="pre-run failure"),
     )
     write_result(done_endpoint, result)
 

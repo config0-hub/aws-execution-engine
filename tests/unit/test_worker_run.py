@@ -973,6 +973,30 @@ class TestRunNoEnvironMutation:
         assert env_before == env_after
 
 
+@pytest.mark.parametrize(
+    ("raised", "prefix"),
+    [
+        (ExecutionTimedOut("private-detail" + "x" * 2000, []), "execution timed out at 7 seconds:"),
+        (SopsKeyExpired("private-detail" + "x" * 2000), "sops_key_expired:"),
+        (RuntimeError("private-detail" + "x" * 2000), "RuntimeError"),
+    ],
+)
+def test_oversized_worker_error_keeps_class_in_marker_and_callback(raised, prefix):
+    with (
+        patch("aws_exe_sys.worker.run.fetch_code_s3", side_effect=raised),
+        patch("boto3.client") as client,
+        patch("urllib.request.urlopen") as post,
+    ):
+        handler(_handler_event(timeout_seconds=7, callback_url="https://caller.example/done"))
+
+    marker = json.loads(client.return_value.put_object.call_args.kwargs["Body"])
+    assert json.loads(post.call_args.args[0].data) == marker
+    assert marker["status"] == "failed"
+    assert marker["error"].startswith(prefix)
+    assert len(marker["error"]) <= 2000
+    assert "private-detail" not in marker["error"]
+
+
 @patch("aws_exe_sys.worker.run.write_result")
 @patch("aws_exe_sys.worker.run.fetch_code_s3")
 def test_unexpected_error_with_text_is_stored_unchanged(mock_fetch, mock_write):

@@ -6,7 +6,7 @@ import json
 import logging
 from typing import Any
 
-from aws_exe_sys.common.result_writer import ExecutionResult, write_result_if_absent
+from aws_exe_sys.common.result_writer import ExecutionResult, bounded_error, write_result_if_absent
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +81,7 @@ def _classify_terminal_context(terminal_context: dict[str, Any]) -> str:
 
 def _fallback_error(classification: str, terminal_context: dict[str, Any]) -> str:
     context_json = json.dumps(terminal_context, sort_keys=True, separators=(",", ":"))
-    return f"{classification}: terminal_context={context_json}"
+    return bounded_error(f"{classification}: terminal_context={context_json}", classification=classification)
 
 
 def handler(event: dict[str, Any], context: Any = None) -> dict[str, str]:
