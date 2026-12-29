@@ -16,7 +16,7 @@ import boto3
 
 from aws_exe_sys.common.callback import post_callback
 from aws_exe_sys.common.payload import SimplePayload
-from aws_exe_sys.common.result_writer import ExecutionResult, parse_s3_uri, write_result
+from aws_exe_sys.common.result_writer import ExecutionResult, bounded_error, parse_s3_uri, write_result
 from aws_exe_sys.common.sops import SopsKeyExpired, handle_sops
 from aws_exe_sys.common.subprocess_runner import (
     ExecutionTimedOut,
@@ -162,11 +162,12 @@ def run(payload: SimplePayload) -> str:
             payload.trigger_id,
             exc,
         )
+        classification = f"execution timed out at {payload.timeout_seconds} seconds"
         result = ExecutionResult(
             trigger_id=payload.trigger_id,
             status="failed",
             steps=exc.steps,
-            error=f"execution timed out at {payload.timeout_seconds} seconds: {exc}",
+            error=bounded_error(f"{classification}: {exc}", classification=classification),
         )
 
     except SopsKeyExpired as exc:
@@ -174,7 +175,7 @@ def run(payload: SimplePayload) -> str:
         result = ExecutionResult(
             trigger_id=payload.trigger_id,
             status="failed",
-            error=f"sops_key_expired: {exc}",
+            error=bounded_error(f"sops_key_expired: {exc}", classification="sops_key_expired"),
         )
 
     except Exception as exc:
@@ -182,7 +183,7 @@ def run(payload: SimplePayload) -> str:
         result = ExecutionResult(
             trigger_id=payload.trigger_id,
             status="failed",
-            error=str(exc) or type(exc).__name__,
+            error=bounded_error(str(exc) or type(exc).__name__, classification=type(exc).__name__),
         )
 
     finally:

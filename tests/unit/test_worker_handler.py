@@ -48,6 +48,22 @@ def _read_done_marker(s3_client) -> dict:
 
 
 class TestPreRunFailureStillWritesResult:
+    def test_long_validation_error_keeps_pre_run_class_in_marker(self, s3_client):
+        event = {
+            "trigger_id": "trg-bad",
+            "s3_package_uri": "s3://pkg-bucket/exec.zip",
+            "commands_b64": _b64_cmds([""] * 100),
+            "done_endpoint": DONE_ENDPOINT,
+            "execution_target": "lambda",
+            "timeout_seconds": 60,
+        }
+        response = handler(event)
+        assert "commands_b64[99]" in response["error"]
+        marker = _read_done_marker(s3_client)
+        assert marker["status"] == "failed"
+        assert marker["error"].startswith("pre-run failure:")
+        assert len(marker["error"]) <= 2000
+
     def test_bad_payload_writes_failed_execution_result(self, s3_client):
         """A validation failure (empty trigger_id, bad target) never reaches
         run(), yet a failed ExecutionResult must still land on done_endpoint."""

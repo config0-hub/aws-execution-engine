@@ -129,6 +129,31 @@ def test_real_build_record_is_classified_by_build_status(s3_client, build_status
     assert _read_result(s3_client)["error"].startswith(f"{classification}:")
 
 
+def test_fallback_at_reader_limit_keeps_exact_context(s3_client):
+    prefix = 'codebuild_failed_without_result: terminal_context={"Cause":"'
+    suffix = '","Error":"States.TaskFailed"}'
+    cause = "x" * (2000 - len(prefix) - len(suffix))
+    finalizer_handler.handler(_event({"Error": "States.TaskFailed", "Cause": cause}))
+
+    assert _read_result(s3_client)["error"] == prefix + cause + suffix
+
+
+@pytest.mark.parametrize("error", ["States.Timeout", "States.TaskFailed"])
+def test_oversized_cause_preserves_timeout_without_build_details(s3_client, caplog, error):
+    # The build status comes after the environment, beyond the reader's limit.
+    build = {"Environment": {"Value": "private-build-value" + "x" * 5000}, "BuildStatus": "TIMED_OUT"}
+    cause = json.dumps({"Build": build}) if error == "States.TaskFailed" else build["Environment"]["Value"]
+    finalizer_handler.handler(_event({"Error": error, "Cause": cause}))
+
+    marker = _read_result(s3_client)
+    assert marker["status"] == "failed"
+    assert marker["steps"] == []
+    assert marker["error"].startswith("codebuild_timed_out_without_result:")
+    assert len(marker["error"]) <= 2000
+    assert "private-build-value" not in marker["error"]
+    assert "private-build-value" not in caplog.text
+
+
 @pytest.mark.parametrize(
     "event",
     [

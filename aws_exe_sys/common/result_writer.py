@@ -10,6 +10,14 @@ import boto3
 from botocore.exceptions import ClientError
 
 _S3_URI_RE = re.compile(r"^s3://([^/]+)/(.+)$")
+_MAX_ERROR_CHARS = 2000
+
+
+def bounded_error(message: str, *, classification: str) -> str:
+    """Keep the failure class without sending a fragment of oversized private details."""
+    if len(message) <= _MAX_ERROR_CHARS:
+        return message
+    return f"{classification}: details omitted"[:_MAX_ERROR_CHARS]
 
 
 @dataclass

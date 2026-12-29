@@ -127,8 +127,17 @@ The primary worker writes the detailed `ExecutionResult` object to `done_endpoin
 
 Presence of this object is terminal. A result-write failure is raised by the worker rather than being reported as successful execution.
 
+The engine preserves an `error` of up to 2,000 characters exactly. For longer errors it keeps the
+failure class and omits the details. Worker timeouts retain the configured number of seconds.
+The finalizer classifies the full build record before omitting oversized context. This limit applies
+only to `error`. Commands and step output are unchanged.
+
 For CodeBuild, the worker remains the primary writer of the detailed result. After CodeBuild reaches a
 terminal state, the finalizer performs an atomic conditional S3 write (`If-None-Match: *`). It preserves an
 existing worker result. If no result exists, it writes a canonical `failed` result with an empty `steps` list
 and a stable `codebuild_*_without_result` error classification. A successful build without a worker marker is
 therefore a failed contract outcome. Other S3 errors propagate and fail the Step Functions execution.
+
+A timeout marker is terminal for the engine. An operation another service accepted may still be running.
+Before upgrading a shared engine, [update readers](docs/DEPLOY.md#before-upgrading-a-shared-engine)
+that allow another change as soon as they receive a valid timeout result.
