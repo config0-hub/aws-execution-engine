@@ -1185,6 +1185,58 @@ def test_codebuild_engine_failures_classify_without_untrusted_text(
     )
 
 
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_codebuild_timeout_during_command_classifies_as_execution_timed_out(
+    mock_fetch, _mock_write, tmp_path, caplog
+):
+    mock_fetch.return_value = str(tmp_path)
+    caplog.set_level(logging.INFO, logger="aws_exe_sys.worker.run")
+    commands_b64 = _encode_commands(["echo ok", "sleep 30"])
+
+    run(
+        SimplePayload.from_dict(
+            _handler_event(
+                commands_b64=commands_b64,
+                execution_target="codebuild",
+                timeout_seconds=2,
+            )
+        )
+    )
+
+    (diagnostic,) = [r for r in caplog.records if "CodeBuild worker diagnostic:" in r.getMessage()]
+    assert (
+        diagnostic.getMessage()
+        == "CodeBuild worker diagnostic: trigger_id=t-stalled classification=execution_timed_out "
+        "failed_step=1 exit_code=-9"
+    )
+
+
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_codebuild_self_sigkill_stays_command_failed(mock_fetch, _mock_write, tmp_path, caplog):
+    mock_fetch.return_value = str(tmp_path)
+    caplog.set_level(logging.INFO, logger="aws_exe_sys.worker.run")
+    commands_b64 = _encode_commands(["true", "kill -9 $$"])
+
+    run(
+        SimplePayload.from_dict(
+            _handler_event(
+                commands_b64=commands_b64,
+                execution_target="codebuild",
+                timeout_seconds=20,
+            )
+        )
+    )
+
+    (diagnostic,) = [r for r in caplog.records if "CodeBuild worker diagnostic:" in r.getMessage()]
+    assert (
+        diagnostic.getMessage()
+        == "CodeBuild worker diagnostic: trigger_id=t-stalled classification=command_failed "
+        "failed_step=1 exit_code=-9"
+    )
+
+
 def test_codebuild_handler_entry_failure_keeps_marker_and_exit(stalled_aws):
     """Production entry path: synthetic creds, hostile stdout/stderr, marker unchanged."""
     env = {

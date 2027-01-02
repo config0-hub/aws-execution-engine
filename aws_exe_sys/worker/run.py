@@ -86,30 +86,38 @@ def fetch_code_s3(s3_location: str, *, deadline: float) -> str:
     return work_dir
 
 
+def _failed_step_diagnostic_fields(
+    steps: list,
+) -> tuple[str, str]:
+    """Return failed_step ordinal and exit code when the engine recorded a failed step."""
+    for step in steps:
+        if step.status != "succeeded":
+            match = _STEP_NAME_RE.match(step.step_name)
+            failed_step = match.group(1) if match else "unknown"
+            return failed_step, str(step.exit_code)
+    return "unknown", "unknown"
+
+
 def _codebuild_failure_diagnostic_fields(
     result: ExecutionResult,
 ) -> tuple[str, str, str]:
     """Classify a failed run using engine-owned facts only (no marker text)."""
-    for step in result.steps:
-        if step.status != "succeeded":
-            match = _STEP_NAME_RE.match(step.step_name)
-            failed_step = match.group(1) if match else "unknown"
-            return "command_failed", failed_step, str(step.exit_code)
+    if result.error and result.error.startswith("execution timed out at "):
+        failed_step, exit_code = _failed_step_diagnostic_fields(result.steps)
+        return "execution_timed_out", failed_step, exit_code
+
+    failed_step, exit_code = _failed_step_diagnostic_fields(result.steps)
+    if failed_step != "unknown" or exit_code != "unknown":
+        return "command_failed", failed_step, exit_code
 
     if result.error:
-        if result.error.startswith("execution timed out at "):
-            classification = "execution_timed_out"
-        elif result.error.startswith("sops_key_expired"):
+        if result.error.startswith("sops_key_expired"):
             classification = "sops_key_expired"
         elif result.error == "unknown error — result was never set":
             classification = "internal_error"
         else:
             classification = "worker_error"
-        failed_step = "unknown"
-        if result.steps:
-            match = _STEP_NAME_RE.match(result.steps[-1].step_name)
-            if match:
-                failed_step = match.group(1)
+        failed_step, _exit_code = _failed_step_diagnostic_fields(result.steps)
         return classification, failed_step, "unknown"
 
     return "unknown", "unknown", "unknown"
