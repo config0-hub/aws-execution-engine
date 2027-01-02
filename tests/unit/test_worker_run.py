@@ -1088,3 +1088,140 @@ def test_every_worker_error_line_has_trigger_id(mock_fetch, _mock_write, raised,
     assert "ERROR" in [record.levelname for record in caplog.records]
     for record in caplog.records:
         assert "trigger_id=t-stalled" in record.getMessage()
+
+
+_CODEBUILD_DIAGNOSTIC = (
+    "CodeBuild worker diagnostic: trigger_id=t-stalled classification=command_failed failed_step=1 exit_code=7"
+)
+
+
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_codebuild_command_failure_emits_one_bounded_diagnostic(mock_fetch, mock_write, tmp_path, caplog):
+    mock_fetch.return_value = str(tmp_path)
+    caplog.set_level(logging.INFO, logger="aws_exe_sys.worker.run")
+    secret = "password=super-secret-label"
+    commands_b64 = _encode_commands(
+        ["echo ok", f"echo '{secret}'; echo leaked-on-stderr 1>&2; exit 7"]
+    )
+
+    status = run(
+        SimplePayload.from_dict(
+            _handler_event(commands_b64=commands_b64, execution_target="codebuild", timeout_seconds=60)
+        )
+    )
+
+    assert status == "failed"
+    assert secret not in caplog.text
+    assert "leaked-on-stderr" not in caplog.text
+    diagnostics = [r for r in caplog.records if "CodeBuild worker diagnostic:" in r.getMessage()]
+    assert len(diagnostics) == 1
+    assert diagnostics[0].getMessage() == _CODEBUILD_DIAGNOSTIC
+    assert secret in mock_write.call_args.args[1].steps[1].output
+
+
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_lambda_command_failure_has_no_codebuild_diagnostic(mock_fetch, mock_write, tmp_path, caplog):
+    mock_fetch.return_value = str(tmp_path)
+    caplog.set_level(logging.INFO, logger="aws_exe_sys.worker.run")
+    commands_b64 = _encode_commands(["echo ok", "exit 7"])
+
+    run(SimplePayload.from_dict(_handler_event(commands_b64=commands_b64, timeout_seconds=60)))
+
+    assert "CodeBuild worker diagnostic:" not in caplog.text
+
+
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_codebuild_success_has_no_diagnostic(mock_fetch, mock_write, tmp_path, caplog):
+    mock_fetch.return_value = str(tmp_path)
+    caplog.set_level(logging.INFO, logger="aws_exe_sys.worker.run")
+
+    status = run(
+        SimplePayload.from_dict(
+            _handler_event(commands_b64=_encode_commands(["echo ok"]), execution_target="codebuild")
+        )
+    )
+
+    assert status == "succeeded"
+    assert "CodeBuild worker diagnostic:" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected_classification", "expected_step"),
+    [
+        (ExecutionTimedOut("deadline passed while fetching the package", []), "execution_timed_out", "unknown"),
+        (
+            SopsKeyExpired("SOPS key at SSM path '/secret/path' is missing or expired"),
+            "sops_key_expired",
+            "unknown",
+        ),
+        (KeyError("Body"), "worker_error", "unknown"),
+    ],
+)
+@patch("aws_exe_sys.worker.run.write_result")
+@patch("aws_exe_sys.worker.run.fetch_code_s3")
+def test_codebuild_engine_failures_classify_without_untrusted_text(
+    mock_fetch, _mock_write, raised, expected_classification, expected_step, caplog
+):
+    mock_fetch.side_effect = raised
+    caplog.set_level(logging.INFO, logger="aws_exe_sys.worker.run")
+
+    run(
+        SimplePayload.from_dict(
+            _handler_event(execution_target="codebuild", sops_type="ssm", sops_path="/secret/path")
+        )
+    )
+
+    (diagnostic,) = [r for r in caplog.records if "CodeBuild worker diagnostic:" in r.getMessage()]
+    diagnostic_text = diagnostic.getMessage()
+    assert "/secret/path" not in diagnostic_text
+    assert "Body" not in diagnostic_text
+    assert (
+        diagnostic.getMessage()
+        == f"CodeBuild worker diagnostic: trigger_id=t-stalled classification={expected_classification} "
+        f"failed_step={expected_step} exit_code=unknown"
+    )
+
+
+def test_codebuild_handler_entry_failure_keeps_marker_and_exit(stalled_aws):
+    """Production entry path: synthetic creds, hostile stdout/stderr, marker unchanged."""
+    env = {
+        **os.environ,
+        "TRIGGER_ID": "t-malicious",
+        "S3_PACKAGE_URI": "s3://pkg-bucket/exec/package.zip",
+        "COMMANDS_B64": _encode_commands(
+            [
+                "echo ok",
+                "echo password=repeat; echo password=repeat 1>&2; echo stepname-evil; exit 9",
+            ]
+        ),
+        "DONE_ENDPOINT": DONE_ENDPOINT,
+        "EXECUTION_TARGET": "codebuild",
+        "TIMEOUT_SECONDS": "60",
+        "AWS_ACCESS_KEY_ID": "AKIAFAKEFAKEFAKE",
+        "AWS_SECRET_ACCESS_KEY": "fake-secret-not-real",
+    }
+    proc = subprocess.run(
+        [sys.executable, "-m", "aws_exe_sys.worker.handler"],
+        cwd=Path(__file__).resolve().parents[2],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+
+    assert proc.returncode == 1
+    assert "password=repeat" not in proc.stderr
+    assert "AKIAFAKE" not in proc.stderr
+    assert len(stalled_aws.markers) == 1
+    marker = stalled_aws.markers[0][1]
+    assert marker["status"] == "failed"
+    assert marker["steps"][1]["exit_code"] == 9
+    assert "password=repeat" in marker["steps"][1]["output"]
+    assert "CodeBuild worker diagnostic:" in proc.stderr
+    assert (
+        "CodeBuild worker diagnostic: trigger_id=t-malicious classification=command_failed failed_step=1 exit_code=9"
+        in proc.stderr
+    )

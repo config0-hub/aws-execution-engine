@@ -7,6 +7,7 @@ done_endpoint, even on failure. This is the key invariant.
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 import time
@@ -26,6 +27,8 @@ from aws_exe_sys.common.subprocess_runner import (
 )
 
 logger = logging.getLogger(__name__)
+
+_STEP_NAME_RE = re.compile(r"^step-(\d+)$")
 
 _SCRATCH_ROOT_NAME = "aws-exe-sys-worker"
 _WORKDIR_PREFIX = "run-"
@@ -81,6 +84,46 @@ def fetch_code_s3(s3_location: str, *, deadline: float) -> str:
             zf.extract(member, work_dir)
     os.unlink(local_zip)
     return work_dir
+
+
+def _codebuild_failure_diagnostic_fields(
+    result: ExecutionResult,
+) -> tuple[str, str, str]:
+    """Classify a failed run using engine-owned facts only (no marker text)."""
+    for step in result.steps:
+        if step.status != "succeeded":
+            match = _STEP_NAME_RE.match(step.step_name)
+            failed_step = match.group(1) if match else "unknown"
+            return "command_failed", failed_step, str(step.exit_code)
+
+    if result.error:
+        if result.error.startswith("execution timed out at "):
+            classification = "execution_timed_out"
+        elif result.error.startswith("sops_key_expired"):
+            classification = "sops_key_expired"
+        elif result.error == "unknown error — result was never set":
+            classification = "internal_error"
+        else:
+            classification = "worker_error"
+        failed_step = "unknown"
+        if result.steps:
+            match = _STEP_NAME_RE.match(result.steps[-1].step_name)
+            if match:
+                failed_step = match.group(1)
+        return classification, failed_step, "unknown"
+
+    return "unknown", "unknown", "unknown"
+
+
+def _log_codebuild_failure_diagnostic(trigger_id: str, result: ExecutionResult) -> None:
+    classification, failed_step, exit_code = _codebuild_failure_diagnostic_fields(result)
+    logger.warning(
+        "CodeBuild worker diagnostic: trigger_id=%s classification=%s failed_step=%s exit_code=%s",
+        trigger_id,
+        classification,
+        failed_step,
+        exit_code,
+    )
 
 
 def run(payload: SimplePayload) -> str:
@@ -209,6 +252,8 @@ def run(payload: SimplePayload) -> str:
 
         elapsed = time.monotonic() - started_at
         if result.status == "failed":
+            if payload.execution_target == "codebuild":
+                _log_codebuild_failure_diagnostic(payload.trigger_id, result)
             logger.warning(
                 "Worker finished: trigger_id=%s status=%s elapsed=%.2fs result=%s",
                 payload.trigger_id,
