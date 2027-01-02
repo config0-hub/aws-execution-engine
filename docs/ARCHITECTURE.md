@@ -13,6 +13,14 @@ This repository implements a minimal, provider-agnostic executor.
   - runs the command list from `commands_b64`
   - writes the detailed terminal `ExecutionResult` to `done_endpoint`
   - if `callback_url` is set, best-effort POSTs the result there after the write (log-only on failure)
+  - on a failed **CodeBuild** run only, emits one bounded CloudWatch diagnostic line with fixed
+    `classification` values (`command_failed`, `execution_timed_out`, `sops_key_expired`,
+    `internal_error`, `worker_error`, or `unknown`), plus numeric `failed_step` and `exit_code`
+    ordinals when the engine recorded them. Example:
+    `CodeBuild worker diagnostic: trigger_id=t-1 classification=command_failed failed_step=1 exit_code=7`.
+    Command text, step output, exception bodies, environment values, and payload secrets are omitted
+    from that line (they remain only in the `ExecutionResult` marker when applicable). The Lambda
+    target and successful runs do not emit this line.
 - **CodeBuild workflow** (Standard Step Functions):
   - starts CodeBuild with all twelve payload fields as plaintext environment overrides
   - waits for CodeBuild to reach a terminal state
